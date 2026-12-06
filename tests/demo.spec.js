@@ -107,14 +107,15 @@ test('grouping isolates Shop 05 and keeps sale and receipt dates distinct', asyn
   await expect(rows(page, 'Nov 2026')).not.toHaveCount(0);
 });
 
-test('daily sales displays the selected dates and exports all transactions for the period', async ({ page }) => {
+test('daily sales resets to today and exports transactions using the active register filters', async ({ page }) => {
   await trackDownload(page);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sales Register – 06 Dec 2026' })).toBeVisible();
+  const title = page.locator('.heading');
+  await expect(title).toContainText('Today · 6 Dec 2026');
+  await expect(page.getByRole('heading', { name: 'Sales Register', exact: true })).toBeVisible();
   await expect(page.getByRole('main').locator('input[type=date]')).toHaveCount(0);
   await setSalesDates(page, '2026-12-01', '2026-12-06');
-  await expect(page.getByRole('heading', { name: 'Sales Register – 01 Dec – 06 Dec 2026' })).toBeVisible();
-  await page.getByLabel('Shop', { exact: true }).selectOption('online');
+  await expect(title).toContainText('Period 01 Dec – 06 Dec');
   const exportPeriod = async () => {
     const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
     await page.getByRole('button', { name: 'Export transactions' }).click();
@@ -131,6 +132,28 @@ test('daily sales displays the selected dates and exports all transactions for t
   expect(december.filter(row => row[2] === 'Sale')).toHaveLength(17);
   expect(new Set(december.map(row => row[7])).size).toBeGreaterThan(1);
 
+  await setSalesDates(page, '2026-12-01', '2026-12-03');
+  await page.getByRole('button', { name: /^Outstanding\b/ }).click();
+  const status = page.getByLabel('Status', { exact: true });
+  await expect(status).toHaveValue('Outstanding');
+  await expect(rows(page, 'SL-0112')).toBeVisible();
+  await expect(rows(page, 'SL-0118')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Not collected\b/ }).click();
+  await expect(status).toHaveValue('Not collected');
+  await expect(rows(page, 'SL-0118')).toBeVisible();
+  const pendingPickup = await exportPeriod();
+  expect(pendingPickup.map(row => [row[4], row[17]])).toEqual([
+    ['SL-0118', 'Not collected'], ['SL-0118', 'Not collected']
+  ]);
+  await page.getByLabel('Shop', { exact: true }).selectOption('shop03');
+  await page.getByLabel('Attendant', { exact: true }).selectOption('A0');
+  await status.selectOption('');
+  const shopAndAttendant = await exportPeriod();
+  expect(shopAndAttendant.length).toBeGreaterThan(0);
+  expect(shopAndAttendant.every(row => row[7] === '03' && row[9] === 'Mika Banda')).toBe(true);
+  await page.getByLabel('Shop', { exact: true }).selectOption('');
+  await page.getByLabel('Attendant', { exact: true }).selectOption('');
+
   await setSalesDates(page, '2026-11-06', '2026-11-06');
   const november = await exportPeriod();
   const earlierSalePayment = november.find(row => row[4] === 'SL-0110');
@@ -138,6 +161,9 @@ test('daily sales displays the selected dates and exports all transactions for t
   expect(earlierSalePayment[1].toISOString().slice(0, 10)).toBe('2026-11-06');
   expect(earlierSalePayment[5].toISOString().slice(0, 10)).toBe('2026-11-05');
   expect(earlierSalePayment[13]).toBe(2000);
+  await nav(page).getByRole('link', { name: 'Outstanding Payments' }).click();
+  await nav(page).getByRole('link', { name: 'Daily Sales' }).click();
+  await expect(title).toContainText('Today · 6 Dec 2026');
 });
 
 test('lay-by adds completed-month penalties and allocates payments to principal', async ({ page }) => {

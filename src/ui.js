@@ -72,11 +72,17 @@ export function table(headers, rows, emptyText, footer = '') {
 export const textCell = value => esc(value || '—');
 export const dateCell = value => esc(displayDate(value));
 export const amountCell = value => `<span class="amount">${money(value)}</span>`;
-export const section = (title, description, body, actions = '', titleDetail = '') => `<section class="panel"><div class="panel-head"><div><h2>${esc(title)}${titleDetail ? ` <span class="panel-title-detail">– ${esc(titleDetail)}</span>` : ''}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>${body}</section>`;
+export const section = (title, description, body, actions = '') => `<section class="panel"><div class="panel-head"><div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>${body}</section>`;
 export const notice = (text, glyph = 'info') => `<div class="notice">${icon(glyph, 17)}<span>${esc(text)}</span></div>`;
-export const stat = (title, value, detail, glyph, tone = 'green', href = '') => `<${href ? 'a href="' + esc(href) + '"' : 'div'} class="stat">
-  <div class="stat-header"><span>${esc(title)}</span><span class="stat-icon ${tone}">${icon(glyph, 18)}</span></div>
-  <strong>${esc(value)}</strong><small>${esc(detail)}</small></${href ? 'a' : 'div'}>`;
+export function stat(title, value, detail, glyph, tone = 'green', target = '') {
+  const clickable = typeof target === 'function';
+  const tag = clickable ? 'button' : target ? 'a' : 'div';
+  const attrs = clickable ? ` type="button" data-action="${act(target)}" aria-controls="sales-register"` :
+    target ? ` href="${esc(target)}"` : '';
+  return `<${tag} class="stat"${attrs}>
+    <span class="stat-header"><span>${esc(title)}</span><span class="stat-icon ${tone}">${icon(glyph, 18)}</span></span>
+    <strong>${esc(value)}</strong><small>${esc(detail)}${clickable ? icon('chevron', 13) : ''}</small></${tag}>`;
+}
 export const statGrid = items => `<div class="stats">${items.join('')}</div>`;
 export const heading = (title, description, actions = '') => `<header class="heading"><div><h1>${esc(title)}</h1><p>${esc(description)}</p></div><div class="actions">${actions}</div></header>`;
 export const modal = (title, body, onSubmit, submitLabel = 'Save', afterMarkup) => {

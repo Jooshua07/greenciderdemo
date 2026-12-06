@@ -53,7 +53,11 @@ function readRoute(hash) {
 }
 function currentRoute() {
   const route = readRoute(location.hash) || readRoute(store.lastRoute() || '') || ['desk', 'sales'];
+  const previousRoute = role + '/' + page;
   [role, page] = route;
+  if (state && page === 'sales' && previousRoute !== route.join('/')) {
+    Object.assign(filtersFor(), { from: state.settings.date, to: state.settings.date, index: 0 });
+  }
   const canonical = '#/' + route.join('/');
   if (location.hash !== canonical) history.replaceState(null, '', canonical);
   try { store.rememberRoute(canonical); } catch { /* Hash still preserves the current route. */ }
@@ -111,7 +115,7 @@ const ctx = {
     notify('Demo reset');
   },
   async openImport(type) { (await import('./excel.js')).importDialog(ctx, type); },
-  async exportTransactions(filters) { await (await import('./excel.js')).exportTransactions(state, filters); },
+  async exportTransactions(filters, base) { await (await import('./excel.js')).exportTransactions(state, filters, base); },
   async exportSales(filters, base) { await (await import('./excel.js')).exportSales(state, filters, base); },
   async exportReport(data) { await (await import('./excel.js')).exportReport(state, data, role === 'owner'); },
   showDetail: modal,

@@ -65,18 +65,18 @@ function salesSheets(state, rows, payments, cutoff) {
       })]
   ];
 }
-export async function exportTransactions(state, { from, to }) {
+export async function exportTransactions(state, { from, to }, base) {
   requireThat(!from || !to || from <= to, 'Select a valid date range.');
-  const sales = new Map(state.sales.map(sale => [sale.id, sale]));
+  const sales = new Map(base.map(sale => [sale.id, sale]));
   const details = sale => [sale.id, sale.date, sale.item, code(state, sale.shopId), name(state.shops, sale.shopId), name(state.attendants, sale.attendantId)];
   const rows = [
-    ...state.sales.filter(sale => inRange(sale.date, from, to)).map(sale => [
+    ...base.filter(sale => inRange(sale.date, from, to)).map(sale => [
       sale.date, 'Sale', sale.id, ...details(sale), sale.qty, sale.unitPrice, saleValue(sale), null, '', '', sale.note,
       saleRegisterStatus(state, sale, to)
     ]),
     ...state.payments.filter(payment => sales.has(payment.saleId) && inRange(payment.date, from, to)).map(payment => [
       payment.date, 'Payment', payment.id, ...details(sales.get(payment.saleId)), null, null, null, payment.amount,
-      payment.method, payment.reference, payment.note, ''
+      payment.method, payment.reference, payment.note, saleRegisterStatus(state, sales.get(payment.saleId), to)
     ])
   ].sort((a, b) => a[0].localeCompare(b[0]) || b[1].localeCompare(a[1]));
   const period = from === to ? from || 'All-Dates' : (from || 'Start') + '_to_' + (to || 'Present');

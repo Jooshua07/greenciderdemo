@@ -109,7 +109,10 @@ main:focus { outline: none; }
   display: grid; gap: 5px; padding: 14px 15px 13px; background: var(--paper); border: 1px solid var(--border);
   border-radius: var(--radius); min-width: 0; box-shadow: 0 1px 2px #243b2907;
 }
-a.stat:hover { border-color: #a9c0af; }
+a.stat:hover, button.stat:hover { border-color: #a9c0af; }
+button.stat { text-align: left; color: inherit; }
+button.stat small { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
+#sales-register { scroll-margin-top: 12px; }
 .stat-header { display: flex; align-items: center; justify-content: space-between; gap: 6px; color: #4e6356; font-weight: 660; font-size: 12.5px; }
 .stat-icon {
   display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; flex: 0 0 auto;
@@ -123,7 +126,6 @@ a.stat:hover { border-color: #a9c0af; }
 .panel { background: white; border: 1px solid var(--border); border-radius: var(--radius); margin: 0 0 16px; min-width: 0; overflow: hidden; box-shadow: 0 1px 2px #243b2906; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 17px 13px; }
 .panel-head p { color: var(--muted); font-size: 12px; margin-top: 3px; }
-.panel-title-detail { color: var(--muted); font-size: 13px; font-weight: 550; letter-spacing: normal; white-space: nowrap; }
 .panel-head .actions { justify-content: flex-end; }
 .section-body { padding: 0 17px 16px; }
 .section-body > p { margin-bottom: 12px; color: var(--muted); }

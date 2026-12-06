@@ -7,17 +7,20 @@ import {
   lookup, modal, nameRequired, notice, opt, options, paymentFields, section, select, stat, statGrid, sub, table, textCell, textarea
 } from './ui.js';
 
-const SALE_STATUSES = ['Not collected', 'Collected', 'Paid in full', 'Part paid', 'Unpaid'];
+const SALE_STATUSES = ['Outstanding', 'Not collected', 'Collected', 'Paid in full', 'Part paid', 'Unpaid'];
 const folded = value => String(value ?? '').trim().toLowerCase();
 const byName = (records, value) => records.find(row => folded(row.name) === folded(value) || (row.code && folded(row.code) === folded(value)));
 
-function salesPeriod({ from, to }) {
+function salesPeriod({ from, to }, today) {
   if (!from && !to) return 'All dates';
   if (!to) return 'From ' + displayDate(from);
   if (!from) return 'Through ' + displayDate(to);
-  if (from === to) return displayDate(from);
+  if (from === to) return from === today ? 'Today · ' + displayDate(from).replace(/^0/, '') : displayDate(from);
   const start = displayDate(from);
-  return (from.slice(0, 4) === to.slice(0, 4) ? start.slice(0, -5) : start) + ' – ' + displayDate(to);
+  const end = displayDate(to);
+  const year = from.slice(0, 4);
+  if (year !== to.slice(0, 4)) return 'Period ' + start + ' – ' + end;
+  return 'Period ' + start.slice(0, -5) + ' – ' + (year === today.slice(0, 4) ? end.slice(0, -5) : end);
 }
 
 function chooseDates(ctx) {
@@ -45,7 +48,9 @@ export function salesQuery(state, filters, page) {
     if (!folded(haystack).includes(folded(filters.search))) return false;
     const registerStatus = saleRegisterStatus(state, sale, filters.to);
     const fullyPaid = registerStatus === 'Not collected' || registerStatus === 'Collected';
-    if (filters.status && registerStatus !== filters.status && !(filters.status === 'Paid in full' && fullyPaid)) return false;
+    const matchesStatus = !filters.status || registerStatus === filters.status ||
+      filters.status === 'Paid in full' && fullyPaid || filters.status === 'Outstanding' && !fullyPaid;
+    if (!matchesStatus) return false;
     if (page === 'outstanding') return !fullyPaid;
     if (page === 'release') return registerStatus === 'Not collected';
     return true;
@@ -63,16 +68,22 @@ export function salesPage(ctx) {
   const daily = page === 'sales';
   const { rows, metrics, base } = salesQuery(state, filters, page);
   const title = daily ? 'Daily Sales' : page === 'outstanding' ? 'Outstanding Payments' : 'Not collected';
-  const intro = daily ? 'Record sales, track payments, and record when items are collected.' : page === 'outstanding'
-    ? 'Follow up on unpaid and partially paid sales.' : 'Review fully paid sales awaiting collection.';
+  const unfiltered = daily && filters.status ? salesQuery(state, { ...filters, status: '' }, page) : { rows, metrics };
+  function showStatus(status) {
+    ctx.setFilters({ status, index: 0 });
+    const register = document.querySelector('#sales-register');
+    register.focus({ preventScroll: true });
+    register.scrollIntoView({ block: 'start' });
+  }
   const controls = (ctx.role === 'admin' && daily ? action('Import', () => ctx.openImport('sales'), '', 'upload') : '') +
-    action(daily ? 'Export transactions' : 'Export', () => daily ? ctx.exportTransactions(filters) : ctx.exportSales(filters, base), '', 'download') +
+    action(daily ? 'Export transactions' : 'Export', () => daily ? ctx.exportTransactions(filters, base) : ctx.exportSales(filters, base), '', 'download') +
     (!readOnly ? action('New sale', () => saleEditor(ctx), 'primary', 'plus') : '');
   const stats = statGrid([
     stat('Recorded sales', money(metrics.value), rows.length + (rows.length === 1 ? ' sale in period' : ' sales in period'), 'sales'),
     stat('Collections', money(metrics.collections), 'Received in selected period', 'wallet', 'lime'),
-    stat('Outstanding', money(metrics.outstanding), 'Balance on filtered sales', 'time', 'amber'),
-    stat('Not collected', String(rows.filter(row => saleRegisterStatus(state, row, filters.to) === 'Not collected').length), 'Fully paid, awaiting collection', 'box', 'blue')
+    stat('Outstanding', money(unfiltered.metrics.outstanding), 'Unpaid and part-paid sales', 'time', 'amber', daily ? () => showStatus('Outstanding') : ''),
+    stat('Not collected', String(unfiltered.rows.filter(row => saleRegisterStatus(state, row, filters.to) === 'Not collected').length),
+      'Fully paid, awaiting collection', 'box', 'blue', daily ? () => showStatus('Not collected') : '')
   ]);
   const modes = [['all', 'All records', 'list'], ['day', 'By day', 'calendar'], ['shop', 'By shop', 'shop']];
   const search = `<label class="search">${icon('search', 17)}<input name="search" aria-label="Search sales" placeholder="Search item, shop or name…" value="${esc(filters.search)}" data-filter></label>`;
@@ -85,8 +96,9 @@ export function salesPage(ctx) {
     ${select('status', 'Status', [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}</div>`;
   const body = filters.from && filters.to && filters.from > filters.to ? notice('Select an end date on or after the start date.') :
     filters.mode === 'all' ? listPage(ctx, rows) : grouped(ctx, rows, base);
-  return heading(title, intro, controls) + stats + section('Sales Register', '', nav + body,
-    action('Choose dates', () => chooseDates(ctx), '', 'calendar'), salesPeriod(filters));
+  return heading(title, salesPeriod(filters, state.settings.date), controls) + stats +
+    `<div id="sales-register" tabindex="-1">${section('Sales Register', '', nav + body,
+      action('Choose dates', () => chooseDates(ctx), '', 'calendar'))}</div>`;
 }
 function saleTable(ctx, rows, showDates = true, footer = '') {
   const { state, filters } = ctx;
