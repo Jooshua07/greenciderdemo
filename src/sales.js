@@ -1,0 +1,256 @@
+import {
+  addPayment, cents, dateValue, displayDate, find, inRange, money, newId, paidFor, paymentsFor, quantity,
+  releaseSale, requireThat, saleMetrics, saleStatus, saleValue, METHODS
+} from './model.js';
+import {
+  action, act, amountCell, button, chip, confirmAction, dateCell, empty, esc, formGrid, heading, icon, input, labelName,
+  lookup, modal, nameRequired, notice, opt, options, paymentFields, section, select, stat, statGrid, sub, table, textCell, textarea
+} from './ui.js';
+
+export const SALE_STATUSES = ['Paid in full', 'Part paid', 'Unpaid'];
+const isToday = (filters, state) => filters.from === state.settings.date && filters.to === filters.from;
+const folded = value => String(value ?? '').trim().toLowerCase();
+const byName = (records, value) => records.find(row => folded(row.name) === folded(value) || (row.code && folded(row.code) === folded(value)));
+
+export function salesQuery(state, filters, page) {
+  const base = state.sales.filter(sale => {
+    if (filters.shop && sale.shopId !== filters.shop || filters.attendant && sale.attendantId !== filters.attendant) return false;
+    const haystack = [sale.item, sale.id, labelName(state.shops, sale.shopId), labelName(state.attendants, sale.attendantId), sale.note].join(' ');
+    if (!folded(haystack).includes(folded(filters.search))) return false;
+    const status = saleStatus(state, sale, filters.to);
+    if (filters.status && status !== filters.status) return false;
+    if (page === 'outstanding') return status !== 'Paid in full';
+    if (page === 'release') return status === 'Paid in full' && (!sale.releaseDate || filters.to && sale.releaseDate > filters.to);
+    return true;
+  });
+  return {
+    base,
+    metrics: saleMetrics(state, base, filters.from, filters.to),
+    rows: base.filter(row => inRange(row.date, filters.from, filters.to)).sort((a, b) => b.date.localeCompare(a.date))
+  };
+}
+
+export function salesPage(ctx) {
+  const { state, filters, page, role } = ctx;
+  const readOnly = role === 'owner';
+  const daily = page === 'sales';
+  const { rows, metrics, base } = salesQuery(state, filters, page);
+  const title = daily ? 'Daily Sales' : page === 'outstanding' ? 'Outstanding Payments' : 'Release Queue';
+  const intro = daily ? 'Record sales, track payments, and manage item releases.' : page === 'outstanding'
+    ? 'Follow up on unpaid and partially paid sales.' : 'Review fully paid sales awaiting handover.';
+  const controls = (ctx.role === 'admin' && daily ? action('Import', () => ctx.openImport('sales'), '', 'upload') : '') +
+    action('Export', () => ctx.exportSales(filters, base), '', 'download') +
+    (!readOnly ? action('New sale', () => saleEditor(ctx), 'primary', 'plus') : '');
+  const stats = statGrid([
+    stat('Recorded sales', money(metrics.value), rows.length + (rows.length === 1 ? ' sale in period' : ' sales in period'), 'sales'),
+    stat('Collections', money(metrics.collections), 'Received in selected period', 'wallet', 'lime'),
+    stat('Outstanding', money(metrics.outstanding), 'Balance on filtered sales', 'time', 'amber'),
+    stat('Ready to release', String(rows.filter(row => saleStatus(state, row, filters.to) === 'Paid in full' && (!row.releaseDate || filters.to && row.releaseDate > filters.to)).length), 'Fully paid, awaiting handover', 'box', 'blue')
+  ]);
+  const modes = [['all', 'All records', 'list'], ['day', 'By day', 'calendar'], ['shop', 'By shop', 'shop']];
+  const shortcuts = isToday(filters, state) ? ['All dates', '', ''] : ['Business day', state.settings.date, state.settings.date];
+  const search = `<label class="search">${icon('search', 17)}<input name="search" aria-label="Search sales" placeholder="Search item, shop or name…" value="${esc(filters.search)}" data-filter></label>`;
+  const nav = `<div class="sales-toolbar"><div class="segmented" aria-label="Sales grouping">
+    ${modes.map(([mode, label, glyph]) => button(label, `aria-pressed="${filters.mode === mode}" data-action="${act(() => ctx.setFilters({ mode, index: 0 }))}"`, '', glyph)).join('')}
+    </div><div class="actions">${ctx.role === 'admin' && daily ? action('Performance', () => ctx.go('performance'), 'quiet', 'chart') : ''}
+    ${action(shortcuts[0], () => ctx.setFilters({ from: shortcuts[1], to: shortcuts[2], index: 0 }), 'quiet', 'calendar')}</div></div>
+    <div class="filters sales-filters">${search}
+    ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}
+    ${select('attendant', 'Attendant', [opt('', 'All attendants'), ...options(state.attendants)], filters.attendant, 'data-filter')}
+    ${select('status', 'Payment status', [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}
+    ${input('from', 'From', { type: 'date', value: filters.from, attrs: 'data-filter' })}
+    ${input('to', 'To', { type: 'date', value: filters.to, attrs: 'data-filter' })}</div>`;
+  const body = filters.from && filters.to && filters.from > filters.to ? notice('Select an end date on or after the start date.') :
+    filters.mode === 'all' ? listPage(ctx, rows) : grouped(ctx, rows, base);
+  return heading(title, intro, controls) + stats + section('Sales register',
+    (isToday(filters, state) ? displayDate(state.settings.date) + ' · ' : '') + (daily ? 'Sales and payment records' : title), nav + body);
+}
+function saleTable(ctx, rows, showDates = true, footer = '') {
+  const { state, filters } = ctx;
+  return table(['Item', 'Shop', 'Name', ...(showDates ? ['Sale date'] : []), 'Price', 'Paid', 'Balance', 'Status', ''],
+    rows.map(row => {
+      const paid = paidFor(state, row.id, filters.to);
+      const balance = saleValue(row) - paid;
+      const released = row.releaseDate && (!filters.to || row.releaseDate <= filters.to);
+      return [
+        `<div class="item-cell"><span class="item-icon">${icon('box', 15)}</span><span><b>${esc(row.item)}</b>${sub(row.id + (row.qty > 1 ? ' · Qty ' + row.qty : ''))}</span></div>`,
+        textCell(labelName(state.shops, row.shopId)), textCell(labelName(state.attendants, row.attendantId)),
+        ...(showDates ? [dateCell(row.date)] : []), amountCell(saleValue(row)), amountCell(paid),
+        `<span class="amount ${balance ? 'balance' : 'muted'}">${balance ? money(balance) : '—'}</span>`,
+        chip(released ? 'Released' : saleStatus(state, row, filters.to)),
+        `<button type="button" class="icon-button row-action" aria-label="View sale ${esc(row.item)} ${esc(row.id)}" data-action="${act(() => saleDetail(ctx, row.id))}">${icon('chevron', 17)}</button>`
+      ];
+    }), 'No sales match these filters.', footer);
+}
+function listPage(ctx, rows) {
+  const size = 10;
+  const lastPage = Math.max(0, Math.ceil(rows.length / size) - 1);
+  const index = Math.min(ctx.filters.index || 0, lastPage);
+  const start = index * size;
+  const footer = `<div class="table-footer"><span>Showing ${start + 1}–${Math.min(start + size, rows.length)} of ${rows.length} sales</span>
+    <div class="actions">${button('Previous', (index === 0 ? 'disabled ' : '') + `data-action="${act(() => ctx.setFilters({ index: index - 1 }))}"`)}
+    ${button('Next', (index === lastPage ? 'disabled ' : '') + `data-action="${act(() => ctx.setFilters({ index: index + 1 }))}"`)}</div></div>`;
+  return saleTable(ctx, rows.slice(start, start + size), true, footer);
+}
+function grouped(ctx, rows, base) {
+  if (!rows.length) return empty('No sales match these filters.');
+  const { state, filters } = ctx;
+  const byShop = filters.mode === 'shop';
+  const shopIds = byShop ? [...new Set(rows.map(row => row.shopId))] : [''];
+  return `<div class="groups">${shopIds.map(shopId => {
+    const subset = shopId ? rows.filter(row => row.shopId === shopId) : rows;
+    const groups = [...new Set(subset.map(row => row.date))].map(date => {
+      const day = subset.filter(row => row.date === date);
+      const sales = base.filter(row => !shopId || row.shopId === shopId);
+      const metrics = saleMetrics(state, sales, date, date);
+      const value = day.reduce((total, row) => total + saleValue(row), 0);
+      const paid = day.reduce((total, row) => total + paidFor(state, row.id, filters.to), 0);
+      return `<div class="day-group"><div class="day-heading"><h3>${esc(displayDate(date))}</h3><span>${day.length} ${day.length === 1 ? 'sale' : 'sales'}</span></div>
+        <div class="group-metrics">${[['Recorded sales', value], ['Paid against these sales', paid], ['Outstanding', value - paid], ['Collected on this day', metrics.collections]].map(([label, value]) => `<div>${sub(label)}<b>${money(value)}</b></div>`).join('')}</div>
+        ${saleTable(ctx, day, false)}</div>`;
+    }).join('');
+    return shopId ? `<details open class="shop-group"><summary>${icon('shop', 17)} ${esc(labelName(state.shops, shopId))}</summary>${groups}</details>` : groups;
+  }).join('')}</div>`;
+}
+
+export function saleEditor(ctx, original, defaults = {}) {
+  const { state, filters } = ctx;
+  const shop = labelName(state.shops, original?.shopId || defaults.shopId || filters.shop);
+  const person = labelName(state.attendants, original?.attendantId || defaults.attendantId || filters.attendant);
+  const dailyDate = filters.from && filters.from === filters.to ? filters.from : state.settings.date;
+  const isEdit = Boolean(original);
+  const fields = [
+    lookup('item', 'Item description', state.products, original?.item, 'required'),
+    select('productId', 'Linked catalogue product (optional)', [opt('', 'No stock link'), ...options(state.products)], original?.productId || ''),
+    lookup('shop', 'Shop', state.shops, shop === '—' ? '' : shop, 'required'),
+    lookup('attendant', 'Name (attendant)', state.attendants.filter(row => row.active || row.id === original?.attendantId), person === '—' ? '' : person, 'required'),
+    input('date', 'Sale date', { value: original?.date || defaults.date || dailyDate, type: 'date', attrs: 'required' }),
+    input('qty', 'Quantity', { type: 'number', value: original?.qty || 1, attrs: 'required min="1" step="1"' }),
+    input('unitPrice', 'Unit price (K)', { value: original ? original.unitPrice / 100 : '', attrs: 'required inputmode="decimal"' }),
+    ...(!isEdit ? [
+      input('initial', 'Initial payment (optional, K)', { attrs: 'inputmode="decimal"' }),
+      select('method', 'Initial payment method', METHODS, 'Airtel Money'),
+      input('reference', 'Payment reference (optional)')
+    ] : []), textarea('note', 'Sale note', original?.note)
+  ];
+  modal(isEdit ? 'Edit sale' : 'New sale', formGrid(fields) + `<div class="form-summary" aria-live="polite"></div>` +
+    (!isEdit ? '<label class="check"><input type="checkbox" name="again"> Save and enter another sale</label>' : '') +
+    sub('New shop or attendant names are added to the demo directory.'),
+  async values => {
+    const item = nameRequired(values.item, 'Item description');
+    const date = dateValue(values.date);
+    const qty = quantity(values.qty);
+    const unitPrice = cents(values.unitPrice);
+    const initial = values.initial?.trim() ? cents(values.initial, true) : 0;
+    requireThat(date <= state.settings.date, 'Sale date cannot be after the business date.');
+    requireThat(Number.isSafeInteger(qty * unitPrice) && initial <= qty * unitPrice, 'Initial payment cannot exceed the sale total.');
+    let sale;
+    await ctx.commit(draft => {
+      const current = original && find(draft.sales, original.id);
+      requireThat(!isEdit || current && !current.releaseDate, 'Released sales are locked.');
+      const shopName = nameRequired(values.shop, 'Shop');
+      const personName = nameRequired(values.attendant, 'Attendant');
+      let targetShop = byName(draft.shops, shopName);
+      let targetPerson = byName(draft.attendants, personName);
+      if (!targetShop) {
+        targetShop = { id: newId('SHOP'), code: shopName, name: shopName, type: 'Unclassified' };
+        draft.shops.push(targetShop);
+      }
+      if (!targetPerson) {
+        targetPerson = { id: newId('ATT'), name: personName, active: true };
+        draft.attendants.push(targetPerson);
+      }
+      requireThat(targetPerson.active || targetPerson.id === current?.attendantId, 'Select an active attendant.');
+      if (current) {
+        requireThat(paidFor(draft, current.id) <= qty * unitPrice && paymentsFor(draft, current.id).every(row => row.date >= date),
+          'Sale changes must preserve existing payment amounts and dates.');
+      }
+      sale = { id: current?.id || newId('SL'), item, shopId: targetShop.id, attendantId: targetPerson.id, productId: values.productId,
+        date, qty, unitPrice, note: values.note.trim(), releaseDate: '' };
+      if (current) Object.assign(current, sale);
+      else draft.sales.unshift(sale);
+      if (initial) addPayment(draft, 'sale', sale.id, { amount: initial, date, method: values.method, reference: values.reference.trim() });
+    }, { title: isEdit ? 'Sale updated' : 'Sale recorded', detail: item, page: 'sales' });
+    if (values.again) {
+      saleEditor(ctx, null, sale);
+      return false;
+    }
+    if (isEdit) {
+      saleDetail(ctx, sale.id);
+      return false;
+    }
+    if (ctx.page === 'sales') ctx.setFilters({ from: date, to: date, shop: '', attendant: '', search: '', status: '', mode: 'all', index: 0 });
+  }, isEdit ? 'Save changes' : 'Save sale', form => {
+    function calculate() {
+      const values = form.elements;
+      let total = 0;
+      let paid = 0;
+      try { total = quantity(values.qty.value) * cents(values.unitPrice.value); } catch { /* Incomplete entry. */ }
+      try { paid = values.initial ? cents(values.initial.value, true) : paidFor(state, original.id); } catch { /* Incomplete entry. */ }
+      form.querySelector('.form-summary').innerHTML = `<span>Sale total <b>${money(total)}</b></span><span>Balance <b>${money(Math.max(0, total - paid))}</b></span>`;
+    }
+    form.oninput = calculate;
+    form.elements.productId.onchange = event => {
+      const product = find(state.products, event.target.value);
+      if (!product) return;
+      form.elements.namedItem('item').value = product.name;
+      form.elements.unitPrice.value = product.price / 100;
+      calculate();
+    };
+    calculate();
+  });
+}
+
+export function paymentTable(lines, onEdit) {
+  return table(['Date', 'Amount', 'Method', 'Reference / note', ...(onEdit ? [''] : [])],
+    [...lines].sort((a, b) => a.date.localeCompare(b.date)).map(row => [
+      dateCell(row.date), amountCell(row.amount), esc(row.method), textCell([row.reference, row.note].filter(Boolean).join(' · ')),
+      ...(onEdit ? [action('Edit', () => onEdit(row), 'small')] : [])
+    ]), 'No payments recorded.');
+}
+export function saleDetail(ctx, id) {
+  const { state, role } = ctx;
+  const sale = find(state.sales, id);
+  if (!sale) return;
+  const status = saleStatus(state, sale);
+  const open = role !== 'owner' && !sale.releaseDate;
+  const paid = paidFor(state, id);
+  const statusText = sale.releaseDate ? 'Released on ' + displayDate(sale.releaseDate) :
+    status === 'Paid in full' ? 'Fully paid. Release can be recorded separately.' : 'Release is available after full payment.';
+  const actions = open ? `<div class="actions detail-actions">
+    ${status !== 'Paid in full' ? action('Add payment', () => salePayment(ctx, id), 'primary', 'plus') : ''}
+    ${status === 'Paid in full' ? action('Record release', () => confirmAction('Record release', 'Record the physical handover of this item on ' + displayDate(state.settings.date) + '.', async () => {
+      await ctx.commit(draft => releaseSale(draft, id), { title: 'Item released', detail: sale.item, page: 'sales' });
+      saleDetail(ctx, id);
+      return false;
+    }, 'Release item'), 'primary', 'box') : button('Record release', 'disabled title="Full payment required"', '', 'box')}
+    ${action('Edit sale', () => saleEditor(ctx, sale))}</div>` : '';
+  modal(sale.item, `<div class="detail-meta"><span>${esc(sale.id)} · ${esc(labelName(state.shops, sale.shopId))} · ${dateCell(sale.date)}</span>${chip(sale.releaseDate ? 'Released' : status)}</div>
+    <div class="group-metrics">${[['Sale total', saleValue(sale)], ['Paid', paid], ['Balance', saleValue(sale) - paid]].map(([label, amount]) => `<div>${sub(label)}<b>${money(amount)}</b></div>`).join('')}</div>
+    ${notice(statusText)}${actions}
+    <h3>Payment history</h3>${paymentTable(paymentsFor(state, id), open ? row => salePayment(ctx, id, row) : null)}
+    ${sale.note ? notice(sale.note) : ''}`);
+}
+function salePayment(ctx, id, existing) {
+  const { state } = ctx;
+  const sale = find(state.sales, id);
+  const values = existing ? { ...existing, amount: existing.amount / 100 } : {};
+  const available = saleValue(sale) - paidFor(state, id) + (existing?.amount || 0);
+  modal(existing ? 'Edit payment' : 'Add payment', notice('Available balance for this payment is ' + money(available) + '.') +
+    formGrid(paymentFields(state.settings.date, values)), async data => {
+    await ctx.commit(draft => {
+      if (existing) {
+        const payment = find(draft.payments, existing.id);
+        requireThat(payment?.saleId === id, 'This payment is no longer available.');
+        const current = find(draft.sales, id);
+        const amount = cents(data.amount);
+        const date = dateValue(data.date);
+        requireThat(!current.releaseDate && date >= current.date && date <= draft.settings.date, 'Payment date or sale status is invalid.');
+        requireThat(amount <= saleValue(current) - paidFor(draft, id) + payment.amount, 'Payment exceeds the remaining balance.');
+        Object.assign(payment, { ...data, amount, date });
+      } else addPayment(draft, 'sale', id, { ...data, amount: cents(data.amount) });
+    }, { title: existing ? 'Sale payment corrected' : 'Sale payment recorded', detail: sale.item, page: 'sales' });
+    saleDetail(ctx, id);
+    return false;
+  }, 'Save payment');
+}

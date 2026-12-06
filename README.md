@@ -1,0 +1,40 @@
+# Green Cider Investments demo
+
+An interactive retail operations proposal for Green Cider Investments in Zambia. Daily Sales Desk, Administration and Owner Portal are three views of the same fictional dataset. The demo opens on Daily Sales Desk with a business date of 06 Dec 2026. Use the sidebar to switch roles and the calendar in the top bar to change the business date.
+
+## Run and test locally
+
+Use Node.js 22.12 or a newer supported LTS and an installed Chrome or Edge browser.
+
+```sh
+npm ci
+npm run dev
+npm run build
+npm test
+```
+
+The test suite serves the production build locally. It uses Chrome by default. Set `BROWSER_CHANNEL=msedge` to use Microsoft Edge. To serve the build yourself, run `npm run preview`.
+
+## Walk through the demo
+
+1. In **Daily Sales Desk**, enter a K13,200 sale in Shop 05 with a K10,000 Airtel Money payment. Open the sale and add K3,200. Record the handover separately. Linking a tracked product deducts verified stock once, at release.
+2. Select **All dates**, **By shop**, and **Shop 05**. The 05 Nov and 04 Nov groups show sales booked, payments against those sales, outstanding balances and receipts collected on the day. A payment received later stays in its own collections period.
+3. In **Administration**, review lay-by instalments, log a customer or warehouse return, create a supplier dispatch and print the A4 handover or save it as PDF. Record a partial receipt and change the customer outcome independently. Use **Settings** to start or restart the walkthrough.
+4. In **Owner Portal**, review the same records through performance, inventory, returns, compliance and reports. Reports support weekly and monthly previews, print and Excel download.
+5. From **Administration → Reports → Import Excel**, download a sales, returns or opening-count template. Select a worksheet, map its columns and review each row before confirming. Sales templates require a separate unit price. Blank Paid means unpaid. Enter shop codes as text to preserve leading zeroes. Verified counts require quantities for available, reserved and damaged units. Leave those fields blank for unknown counts. Historical mixed-format stock-return sheets require assisted reconciliation.
+
+## Demo assumptions
+
+- Currency is Zambian kwacha. Money is stored as integer ngwee. The business timezone is Africa/Lusaka. Sales are booked by sale date and collections are measured by payment date. The operations workbook labels current snapshots separately from period sales and payments.
+- Lay-by uses two calendar months, followed by a simple penalty of 10% of the original price per completed overdue month. Instalments settle principal first. Lay-by remains separate from ordinary sales reports. The precise due-date boundary, refunds, cancellation and reservation policy need confirmation.
+- Inventory is proposed. Only verified opening counts support stock movements. Customer-owned returns have a separate register and supplier receipts do not create saleable stock. Real rollout needs approved opening counts, return procedures and report requirements.
+- Role switching, users, compliance reminders and proposed scheduled reports are presentation features. State is stored per browser and site origin. Settings supports JSON backup, validated restore and confirmed reset. For multi-device operations, scope authentication, access, data protection and a shared backend separately.
+- The SmartFarms reference informed card hierarchy, expandable records and compact report filters. The original stock workbook and handover are excluded from Git and the published build. All demo transactions, contacts and supplier labels are illustrative.
+
+## Deploy from Git to Netlify
+
+1. In Netlify, go to **Add new project → Import an existing project**, choose GitHub and grant access to `Jooshua07/greenciderdemo`.
+2. Select `main` as the production branch. Leave the base directory blank. Use `npm run build` as the build command and `dist` as the publish directory. `netlify.toml` records the settings and pins Node.js 22.
+3. Choose **Deploy**. Open the deployed URL and refresh a route such as `/#/owner/reports`. Browser-local data on a localhost, preview or production URL belongs to that specific origin.
+
+[Netlify instructions for Git deployment](https://docs.netlify.com/start/quickstarts/deploy-from-repository/)
