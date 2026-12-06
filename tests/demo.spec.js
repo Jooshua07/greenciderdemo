@@ -166,6 +166,36 @@ test('daily sales resets to today and exports transactions using the active regi
   await expect(title).toContainText('Today · 6 Dec 2026');
 });
 
+test('Outstanding Payments shows the count and balance for its payment status filter', async ({ page }) => {
+  await trackDownload(page);
+  await page.goto('/#/desk/outstanding');
+  await expect(page.getByRole('heading', { name: 'Outstanding Balances', exact: true })).toBeVisible();
+  const cards = page.locator('.stats .stat');
+  await expect(cards).toHaveCount(2);
+  const count = cards.filter({ hasText: 'Outstanding payments' }).locator('strong');
+  const amount = cards.filter({ hasText: 'Total outstanding' }).locator('strong');
+  const status = page.getByLabel('Status', { exact: true });
+  await expect(status.locator('option')).toHaveText(['All outstanding', 'Unpaid', 'Partially paid']);
+  await setSalesDates(page, '2026-12-06', '2026-12-06');
+  await expect(count).toHaveText('3');
+  await expect(amount).toHaveText('K8,600');
+  await status.selectOption('Unpaid');
+  await expect(count).toHaveText('1');
+  await expect(amount).toHaveText('K3,500');
+  await status.selectOption({ label: 'Partially paid' });
+  await expect(count).toHaveText('2');
+  await expect(amount).toHaveText('K5,100');
+  await expect(rows(page, 'Partially paid')).toHaveCount(2);
+  await expect(rows(page, 'Unpaid')).toHaveCount(0);
+
+  const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const workbook = new Excel.Workbook();
+  await workbook.xlsx.load(await downloadedBytes(page, await downloadEvent));
+  expect(workbook.getWorksheet('Sales').rowCount).toBe(3);
+  expect(workbook.getWorksheet('Summary').getCell('B4').value).toBe(5100);
+});
+
 test('lay-by adds completed-month penalties and allocates payments to principal', async ({ page }) => {
   await page.goto('/#/admin/layby');
   const account = rows(page, 'R. Juniper');

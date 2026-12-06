@@ -8,6 +8,7 @@ import {
 } from './ui.js';
 
 const SALE_STATUSES = ['Outstanding', 'Not collected', 'Collected', 'Paid in full', 'Part paid', 'Unpaid'];
+const OUTSTANDING_STATUSES = [opt('', 'All outstanding'), 'Unpaid', opt('Part paid', 'Partially paid')];
 const folded = value => String(value ?? '').trim().toLowerCase();
 const byName = (records, value) => records.find(row => folded(row.name) === folded(value) || (row.code && folded(row.code) === folded(value)));
 
@@ -66,8 +67,9 @@ export function salesPage(ctx) {
   const { state, filters, page, role } = ctx;
   const readOnly = role === 'owner';
   const daily = page === 'sales';
+  const outstanding = page === 'outstanding';
   const { rows, metrics, base } = salesQuery(state, filters, page);
-  const title = daily ? 'Daily Sales' : page === 'outstanding' ? 'Outstanding Payments' : 'Not collected';
+  const title = daily ? 'Daily Sales' : outstanding ? 'Outstanding Payments' : 'Not collected';
   const unfiltered = daily && filters.status ? salesQuery(state, { ...filters, status: '' }, page) : { rows, metrics };
   function showStatus(status) {
     ctx.setFilters({ status, index: 0 });
@@ -78,7 +80,10 @@ export function salesPage(ctx) {
   const controls = (ctx.role === 'admin' && daily ? action('Import', () => ctx.openImport('sales'), '', 'upload') : '') +
     action(daily ? 'Export transactions' : 'Export', () => daily ? ctx.exportTransactions(filters, base) : ctx.exportSales(filters, base), '', 'download') +
     (!readOnly ? action('New sale', () => saleEditor(ctx), 'primary', 'plus') : '');
-  const stats = statGrid([
+  const stats = outstanding ? statGrid([
+    stat('Outstanding payments', String(rows.length), 'Sales with a balance due', 'sales'),
+    stat('Total outstanding', money(metrics.outstanding), 'Amount still owed', 'wallet', 'amber')
+  ], 'stats-pair') : statGrid([
     stat('Recorded sales', money(metrics.value), rows.length + (rows.length === 1 ? ' sale in period' : ' sales in period'), 'sales'),
     stat('Collections', money(metrics.collections), 'Received in selected period', 'wallet', 'lime'),
     stat('Outstanding', money(unfiltered.metrics.outstanding), 'Unpaid and part-paid sales', 'time', 'amber', daily ? () => showStatus('Outstanding') : ''),
@@ -93,11 +98,11 @@ export function salesPage(ctx) {
     <div class="filters sales-filters">${search}
     ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}
     ${select('attendant', 'Attendant', [opt('', 'All attendants'), ...options(state.attendants)], filters.attendant, 'data-filter')}
-    ${select('status', 'Status', [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}</div>`;
+    ${select('status', 'Status', outstanding ? OUTSTANDING_STATUSES : [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}</div>`;
   const body = filters.from && filters.to && filters.from > filters.to ? notice('Select an end date on or after the start date.') :
     filters.mode === 'all' ? listPage(ctx, rows) : grouped(ctx, rows, base);
   return heading(title, salesPeriod(filters, state.settings.date), controls) + stats +
-    `<div id="sales-register" tabindex="-1">${section('Sales Register', '', nav + body,
+    `<div id="sales-register" tabindex="-1">${section(outstanding ? 'Outstanding Balances' : 'Sales Register', '', nav + body,
       action('Choose dates', () => chooseDates(ctx), '', 'calendar'))}</div>`;
 }
 function saleTable(ctx, rows, showDates = true, footer = '') {
@@ -106,12 +111,13 @@ function saleTable(ctx, rows, showDates = true, footer = '') {
     rows.map(row => {
       const paid = paidFor(state, row.id, filters.to);
       const balance = saleValue(row) - paid;
+      const status = saleRegisterStatus(state, row, filters.to);
       return [
         `<div class="item-cell"><span class="item-icon">${icon('box', 15)}</span><span><b>${esc(row.item)}</b>${sub(row.id + (row.qty > 1 ? ' · Qty ' + row.qty : ''))}</span></div>`,
         textCell(labelName(state.shops, row.shopId)), textCell(labelName(state.attendants, row.attendantId)),
         ...(showDates ? [dateCell(row.date)] : []), amountCell(saleValue(row)), amountCell(paid),
         `<span class="amount ${balance ? 'balance' : 'muted'}">${balance ? money(balance) : '—'}</span>`,
-        chip(saleRegisterStatus(state, row, filters.to)),
+        chip(ctx.page === 'outstanding' && status === 'Part paid' ? 'Partially paid' : status),
         `<button type="button" class="icon-button row-action" aria-label="View sale ${esc(row.item)} ${esc(row.id)}" data-action="${act(() => saleDetail(ctx, row.id))}">${icon('chevron', 17)}</button>`
       ];
     }), 'No sales match these filters.', footer);

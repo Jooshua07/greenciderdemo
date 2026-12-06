@@ -105,6 +105,7 @@ main:focus { outline: none; }
 }
 .icon-button:hover { background: #edf3eb; color: #234735; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 13px; margin: 0 0 22px; }
+.stats.stats-pair { grid-template-columns: repeat(2, minmax(0,1fr)); }
 .stat {
   display: grid; gap: 5px; padding: 14px 15px 13px; background: var(--paper); border: 1px solid var(--border);
   border-radius: var(--radius); min-width: 0; box-shadow: 0 1px 2px #243b2907;

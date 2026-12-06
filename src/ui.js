@@ -35,7 +35,7 @@ export function notify(message, error = false) {
 export function chip(text) {
   const type = ['Paid in full', 'Valid', 'Returned', 'Collected', 'Verified', 'Replaced'].includes(text) ? 'green' :
     ['Unpaid', 'Expired', 'Overdue', 'Cancelled'].includes(text) ? 'red' :
-    ['Part paid', 'Expiring soon', 'Awaiting dispatch', 'Pending', 'Ready for collection', 'Low stock'].includes(text) ? 'amber' :
+    ['Part paid', 'Partially paid', 'Expiring soon', 'Awaiting dispatch', 'Pending', 'Ready for collection', 'Low stock'].includes(text) ? 'amber' :
     ['With supplier', 'Partially returned', 'Repair', 'Active', 'Not collected'].includes(text) ? 'blue' : 'neutral';
   return `<span class="chip ${type}"><i></i>${esc(text)}</span>`;
 }
@@ -83,7 +83,7 @@ export function stat(title, value, detail, glyph, tone = 'green', target = '') {
     <span class="stat-header"><span>${esc(title)}</span><span class="stat-icon ${tone}">${icon(glyph, 18)}</span></span>
     <strong>${esc(value)}</strong><small>${esc(detail)}${clickable ? icon('chevron', 13) : ''}</small></${tag}>`;
 }
-export const statGrid = items => `<div class="stats">${items.join('')}</div>`;
+export const statGrid = (items, layout = '') => `<div class="stats ${esc(layout)}">${items.join('')}</div>`;
 export const heading = (title, description, actions = '') => `<header class="heading"><div><h1>${esc(title)}</h1><p>${esc(description)}</p></div><div class="actions">${actions}</div></header>`;
 export const modal = (title, body, onSubmit, submitLabel = 'Save', afterMarkup) => {
   const dialog = document.querySelector('#dialog');
