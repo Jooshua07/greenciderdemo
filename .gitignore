@@ -1,0 +1,10 @@
+node_modules/
+dist/
+playwright-report/
+test-results/
+private-source/
+private-notes/
+*.private.md
+STOCK RETURN.xlsx
+GreenCider_Demo_Handover*
+.env*
