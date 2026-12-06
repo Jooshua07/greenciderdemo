@@ -123,6 +123,7 @@ a.stat:hover { border-color: #a9c0af; }
 .panel { background: white; border: 1px solid var(--border); border-radius: var(--radius); margin: 0 0 16px; min-width: 0; overflow: hidden; box-shadow: 0 1px 2px #243b2906; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 17px 13px; }
 .panel-head p { color: var(--muted); font-size: 12px; margin-top: 3px; }
+.panel-title-detail { color: var(--muted); font-size: 13px; font-weight: 550; letter-spacing: normal; white-space: nowrap; }
 .panel-head .actions { justify-content: flex-end; }
 .section-body { padding: 0 17px 16px; }
 .section-body > p { margin-bottom: 12px; color: var(--muted); }

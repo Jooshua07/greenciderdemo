@@ -109,7 +109,7 @@ export function inventoryPage(ctx) {
       action('Manage catalogue', () => ctx.go('settings', { directory: 'products' }))) : '') +
     section('Movement history', 'Transfers appear as paired movements under one reference.',
     table(['Date', 'Product', 'Location', 'Type', 'Available Δ', 'Damaged Δ', 'Reason / reference'], movements.map(row => [
-      dateCell(row.date), esc(labelName(state.products, row.productId)), esc(labelName(state.shops, row.shopId)), esc(row.type),
+      dateCell(row.date), esc(labelName(state.products, row.productId)), esc(labelName(state.shops, row.shopId)), esc(row.type === 'Sale release' ? 'Sale collection' : row.type),
       signed(row.available), signed(row.damaged), textCell([row.reason, row.reference].filter(Boolean).join(' · '))
     ]), 'No stock movements for these locations.'));
 }

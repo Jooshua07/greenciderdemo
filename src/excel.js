@@ -1,5 +1,5 @@
 import { cents, complianceStatus, dateValue, find, inRange, iso, itemStatus, laybyStatus, laybyTotals, METHODS, newId, paidFor,
-  quantity, receivedFor, requireThat, saleStatus, saleValue, sum } from './model.js';
+  quantity, receivedFor, requireThat, saleRegisterStatus, saleStatus, saleValue, sum } from './model.js';
 import { saveOpening } from './operations.js';
 import { amountCell, download, esc, formGrid, input, modal, nameRequired, notice, opt, select, table } from './ui.js';
 
@@ -50,7 +50,7 @@ const code = (state, id) => find(state.shops, id)?.code || '';
 function salesSheets(state, rows, payments, cutoff) {
   return [
     ['Sales', ['Sale ID', d('Date'), 'Item', 'Shop Code', 'Shop', 'Attendant', 'SKU', 'Quantity', k('Unit Price'), k('Value'),
-      k('Paid at Cutoff'), k('Balance at Cutoff'), 'Payment Status', d('Release Date'), 'Note'],
+      k('Paid at Cutoff'), k('Balance at Cutoff'), 'Payment Status', d('Item Collection Date'), 'Note'],
     rows.map(row => {
       const paid = paidFor(state, row.id, cutoff);
       return [row.id, row.date, row.item, code(state, row.shopId), name(state.shops, row.shopId), name(state.attendants, row.attendantId),
@@ -64,6 +64,26 @@ function salesSheets(state, rows, payments, cutoff) {
           sale.date, row.date, row.amount, row.method, row.reference, row.note];
       })]
   ];
+}
+export async function exportTransactions(state, { from, to }) {
+  requireThat(!from || !to || from <= to, 'Select a valid date range.');
+  const sales = new Map(state.sales.map(sale => [sale.id, sale]));
+  const details = sale => [sale.id, sale.date, sale.item, code(state, sale.shopId), name(state.shops, sale.shopId), name(state.attendants, sale.attendantId)];
+  const rows = [
+    ...state.sales.filter(sale => inRange(sale.date, from, to)).map(sale => [
+      sale.date, 'Sale', sale.id, ...details(sale), sale.qty, sale.unitPrice, saleValue(sale), null, '', '', sale.note,
+      saleRegisterStatus(state, sale, to)
+    ]),
+    ...state.payments.filter(payment => sales.has(payment.saleId) && inRange(payment.date, from, to)).map(payment => [
+      payment.date, 'Payment', payment.id, ...details(sales.get(payment.saleId)), null, null, null, payment.amount,
+      payment.method, payment.reference, payment.note, ''
+    ])
+  ].sort((a, b) => a[0].localeCompare(b[0]) || b[1].localeCompare(a[1]));
+  const period = from === to ? from || 'All-Dates' : (from || 'Start') + '_to_' + (to || 'Present');
+  return buildWorkbook('Green-Cider-Transactions-' + period + '.xlsx', [
+    ['Transactions', [d('Transaction Date'), 'Transaction Type', 'Transaction ID', 'Sale ID', d('Sale Date'), 'Item', 'Shop Code', 'Shop', 'Attendant',
+      'Quantity', k('Unit Price'), k('Sale Amount'), k('Payment Amount'), 'Payment Method', 'Payment Reference', 'Note', 'Sale Status at Period End'], rows]
+  ]);
 }
 export async function exportSales(state, filters, base) {
   requireThat(!filters.from || !filters.to || filters.from <= filters.to, 'Select a valid date range.');

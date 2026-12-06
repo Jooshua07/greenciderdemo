@@ -1,26 +1,53 @@
 import {
   addPayment, cents, dateValue, displayDate, find, inRange, money, newId, paidFor, paymentsFor, quantity,
-  releaseSale, requireThat, saleMetrics, saleStatus, saleValue, METHODS
+  releaseSale, requireThat, saleMetrics, saleRegisterStatus, saleStatus, saleValue, METHODS
 } from './model.js';
 import {
   action, act, amountCell, button, chip, confirmAction, dateCell, empty, esc, formGrid, heading, icon, input, labelName,
   lookup, modal, nameRequired, notice, opt, options, paymentFields, section, select, stat, statGrid, sub, table, textCell, textarea
 } from './ui.js';
 
-export const SALE_STATUSES = ['Paid in full', 'Part paid', 'Unpaid'];
-const isToday = (filters, state) => filters.from === state.settings.date && filters.to === filters.from;
+const SALE_STATUSES = ['Not collected', 'Collected', 'Paid in full', 'Part paid', 'Unpaid'];
 const folded = value => String(value ?? '').trim().toLowerCase();
 const byName = (records, value) => records.find(row => folded(row.name) === folded(value) || (row.code && folded(row.code) === folded(value)));
+
+function salesPeriod({ from, to }) {
+  if (!from && !to) return 'All dates';
+  if (!to) return 'From ' + displayDate(from);
+  if (!from) return 'Through ' + displayDate(to);
+  if (from === to) return displayDate(from);
+  const start = displayDate(from);
+  return (from.slice(0, 4) === to.slice(0, 4) ? start.slice(0, -5) : start) + ' – ' + displayDate(to);
+}
+
+function chooseDates(ctx) {
+  const { filters, state } = ctx;
+  const apply = (from, to) => ctx.setFilters({ from, to, index: 0 });
+  const shortcut = (name, from, to) => action(name, () => {
+    apply(from, to);
+    document.querySelector('#dialog').close();
+  });
+  modal('Choose dates', formGrid([
+    input('from', 'Start date', { type: 'date', value: filters.from || filters.to || state.settings.date, attrs: 'required' }),
+    input('to', 'End date', { type: 'date', value: filters.to || filters.from || state.settings.date, attrs: 'required' })
+  ]) + `<div class="actions">${shortcut('Business date', state.settings.date, state.settings.date)}${shortcut('All dates', '', '')}</div>`, values => {
+    const from = dateValue(values.from, 'Start date');
+    const to = dateValue(values.to, 'End date');
+    requireThat(from <= to, 'Choose an end date on or after the start date.');
+    apply(from, to);
+  }, 'Apply dates');
+}
 
 export function salesQuery(state, filters, page) {
   const base = state.sales.filter(sale => {
     if (filters.shop && sale.shopId !== filters.shop || filters.attendant && sale.attendantId !== filters.attendant) return false;
     const haystack = [sale.item, sale.id, labelName(state.shops, sale.shopId), labelName(state.attendants, sale.attendantId), sale.note].join(' ');
     if (!folded(haystack).includes(folded(filters.search))) return false;
-    const status = saleStatus(state, sale, filters.to);
-    if (filters.status && status !== filters.status) return false;
-    if (page === 'outstanding') return status !== 'Paid in full';
-    if (page === 'release') return status === 'Paid in full' && (!sale.releaseDate || filters.to && sale.releaseDate > filters.to);
+    const registerStatus = saleRegisterStatus(state, sale, filters.to);
+    const fullyPaid = registerStatus === 'Not collected' || registerStatus === 'Collected';
+    if (filters.status && registerStatus !== filters.status && !(filters.status === 'Paid in full' && fullyPaid)) return false;
+    if (page === 'outstanding') return !fullyPaid;
+    if (page === 'release') return registerStatus === 'Not collected';
     return true;
   });
   return {
@@ -35,35 +62,31 @@ export function salesPage(ctx) {
   const readOnly = role === 'owner';
   const daily = page === 'sales';
   const { rows, metrics, base } = salesQuery(state, filters, page);
-  const title = daily ? 'Daily Sales' : page === 'outstanding' ? 'Outstanding Payments' : 'Release Queue';
-  const intro = daily ? 'Record sales, track payments, and manage item releases.' : page === 'outstanding'
-    ? 'Follow up on unpaid and partially paid sales.' : 'Review fully paid sales awaiting handover.';
+  const title = daily ? 'Daily Sales' : page === 'outstanding' ? 'Outstanding Payments' : 'Not collected';
+  const intro = daily ? 'Record sales, track payments, and record when items are collected.' : page === 'outstanding'
+    ? 'Follow up on unpaid and partially paid sales.' : 'Review fully paid sales awaiting collection.';
   const controls = (ctx.role === 'admin' && daily ? action('Import', () => ctx.openImport('sales'), '', 'upload') : '') +
-    action('Export', () => ctx.exportSales(filters, base), '', 'download') +
+    action(daily ? 'Export transactions' : 'Export', () => daily ? ctx.exportTransactions(filters) : ctx.exportSales(filters, base), '', 'download') +
     (!readOnly ? action('New sale', () => saleEditor(ctx), 'primary', 'plus') : '');
   const stats = statGrid([
     stat('Recorded sales', money(metrics.value), rows.length + (rows.length === 1 ? ' sale in period' : ' sales in period'), 'sales'),
     stat('Collections', money(metrics.collections), 'Received in selected period', 'wallet', 'lime'),
     stat('Outstanding', money(metrics.outstanding), 'Balance on filtered sales', 'time', 'amber'),
-    stat('Ready to release', String(rows.filter(row => saleStatus(state, row, filters.to) === 'Paid in full' && (!row.releaseDate || filters.to && row.releaseDate > filters.to)).length), 'Fully paid, awaiting handover', 'box', 'blue')
+    stat('Not collected', String(rows.filter(row => saleRegisterStatus(state, row, filters.to) === 'Not collected').length), 'Fully paid, awaiting collection', 'box', 'blue')
   ]);
   const modes = [['all', 'All records', 'list'], ['day', 'By day', 'calendar'], ['shop', 'By shop', 'shop']];
-  const shortcuts = isToday(filters, state) ? ['All dates', '', ''] : ['Business day', state.settings.date, state.settings.date];
   const search = `<label class="search">${icon('search', 17)}<input name="search" aria-label="Search sales" placeholder="Search item, shop or name…" value="${esc(filters.search)}" data-filter></label>`;
   const nav = `<div class="sales-toolbar"><div class="segmented" aria-label="Sales grouping">
     ${modes.map(([mode, label, glyph]) => button(label, `aria-pressed="${filters.mode === mode}" data-action="${act(() => ctx.setFilters({ mode, index: 0 }))}"`, '', glyph)).join('')}
-    </div><div class="actions">${ctx.role === 'admin' && daily ? action('Performance', () => ctx.go('performance'), 'quiet', 'chart') : ''}
-    ${action(shortcuts[0], () => ctx.setFilters({ from: shortcuts[1], to: shortcuts[2], index: 0 }), 'quiet', 'calendar')}</div></div>
+    </div>${ctx.role === 'admin' && daily ? action('Performance', () => ctx.go('performance'), 'quiet', 'chart') : ''}</div>
     <div class="filters sales-filters">${search}
     ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}
     ${select('attendant', 'Attendant', [opt('', 'All attendants'), ...options(state.attendants)], filters.attendant, 'data-filter')}
-    ${select('status', 'Payment status', [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}
-    ${input('from', 'From', { type: 'date', value: filters.from, attrs: 'data-filter' })}
-    ${input('to', 'To', { type: 'date', value: filters.to, attrs: 'data-filter' })}</div>`;
+    ${select('status', 'Status', [opt('', 'All statuses'), ...SALE_STATUSES], filters.status, 'data-filter')}</div>`;
   const body = filters.from && filters.to && filters.from > filters.to ? notice('Select an end date on or after the start date.') :
     filters.mode === 'all' ? listPage(ctx, rows) : grouped(ctx, rows, base);
-  return heading(title, intro, controls) + stats + section('Sales register',
-    (isToday(filters, state) ? displayDate(state.settings.date) + ' · ' : '') + (daily ? 'Sales and payment records' : title), nav + body);
+  return heading(title, intro, controls) + stats + section('Sales Register', '', nav + body,
+    action('Choose dates', () => chooseDates(ctx), '', 'calendar'), salesPeriod(filters));
 }
 function saleTable(ctx, rows, showDates = true, footer = '') {
   const { state, filters } = ctx;
@@ -71,13 +94,12 @@ function saleTable(ctx, rows, showDates = true, footer = '') {
     rows.map(row => {
       const paid = paidFor(state, row.id, filters.to);
       const balance = saleValue(row) - paid;
-      const released = row.releaseDate && (!filters.to || row.releaseDate <= filters.to);
       return [
         `<div class="item-cell"><span class="item-icon">${icon('box', 15)}</span><span><b>${esc(row.item)}</b>${sub(row.id + (row.qty > 1 ? ' · Qty ' + row.qty : ''))}</span></div>`,
         textCell(labelName(state.shops, row.shopId)), textCell(labelName(state.attendants, row.attendantId)),
         ...(showDates ? [dateCell(row.date)] : []), amountCell(saleValue(row)), amountCell(paid),
         `<span class="amount ${balance ? 'balance' : 'muted'}">${balance ? money(balance) : '—'}</span>`,
-        chip(released ? 'Released' : saleStatus(state, row, filters.to)),
+        chip(saleRegisterStatus(state, row, filters.to)),
         `<button type="button" class="icon-button row-action" aria-label="View sale ${esc(row.item)} ${esc(row.id)}" data-action="${act(() => saleDetail(ctx, row.id))}">${icon('chevron', 17)}</button>`
       ];
     }), 'No sales match these filters.', footer);
@@ -147,7 +169,7 @@ export function saleEditor(ctx, original, defaults = {}) {
     let sale;
     await ctx.commit(draft => {
       const current = original && find(draft.sales, original.id);
-      requireThat(!isEdit || current && !current.releaseDate, 'Released sales are locked.');
+      requireThat(!isEdit || current && !current.releaseDate, 'Sales are locked after item collection.');
       const shopName = nameRequired(values.shop, 'Shop');
       const personName = nameRequired(values.attendant, 'Attendant');
       let targetShop = byName(draft.shops, shopName);
@@ -213,19 +235,21 @@ export function saleDetail(ctx, id) {
   const sale = find(state.sales, id);
   if (!sale) return;
   const status = saleStatus(state, sale);
+  const collectionStatus = saleRegisterStatus(state, sale);
+  const canCollect = sale.date <= state.settings.date && saleRegisterStatus(state, sale, state.settings.date) === 'Not collected';
   const open = role !== 'owner' && !sale.releaseDate;
   const paid = paidFor(state, id);
-  const statusText = sale.releaseDate ? 'Released on ' + displayDate(sale.releaseDate) :
-    status === 'Paid in full' ? 'Fully paid. Release can be recorded separately.' : 'Release is available after full payment.';
+  const statusText = sale.releaseDate ? 'Collected on ' + displayDate(sale.releaseDate) :
+    'Record collection after full payment and when the customer picks up the item.';
   const actions = open ? `<div class="actions detail-actions">
     ${status !== 'Paid in full' ? action('Add payment', () => salePayment(ctx, id), 'primary', 'plus') : ''}
-    ${status === 'Paid in full' ? action('Record release', () => confirmAction('Record release', 'Record the physical handover of this item on ' + displayDate(state.settings.date) + '.', async () => {
-      await ctx.commit(draft => releaseSale(draft, id), { title: 'Item released', detail: sale.item, page: 'sales' });
+    ${canCollect ? action('Record collection', () => confirmAction('Record collection', 'Record that the customer picked up this item on ' + displayDate(state.settings.date) + '.', async () => {
+      await ctx.commit(draft => releaseSale(draft, id), { title: 'Item collected', detail: sale.item, page: 'sales' });
       saleDetail(ctx, id);
       return false;
-    }, 'Release item'), 'primary', 'box') : button('Record release', 'disabled title="Full payment required"', '', 'box')}
+    }, 'Confirm collection'), 'primary', 'box') : button('Record collection', 'disabled title="Full payment required by the business date"', '', 'box')}
     ${action('Edit sale', () => saleEditor(ctx, sale))}</div>` : '';
-  modal(sale.item, `<div class="detail-meta"><span>${esc(sale.id)} · ${esc(labelName(state.shops, sale.shopId))} · ${dateCell(sale.date)}</span>${chip(sale.releaseDate ? 'Released' : status)}</div>
+  modal(sale.item, `<div class="detail-meta"><span>${esc(sale.id)} · ${esc(labelName(state.shops, sale.shopId))} · ${dateCell(sale.date)}</span>${chip(collectionStatus)}</div>
     <div class="group-metrics">${[['Sale total', saleValue(sale)], ['Paid', paid], ['Balance', saleValue(sale) - paid]].map(([label, amount]) => `<div>${sub(label)}<b>${money(amount)}</b></div>`).join('')}</div>
     ${notice(statusText)}${actions}
     <h3>Payment history</h3>${paymentTable(paymentsFor(state, id), open ? row => salePayment(ctx, id, row) : null)}

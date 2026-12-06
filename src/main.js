@@ -20,15 +20,15 @@ const roles = {
     ['reports', 'Reports', 'chart'], ['settings', 'Settings', 'settings']
   ], extra: ['performance', 'outstanding', 'release'] },
   desk: { label: 'Daily Sales Desk', icon: 'shop', landing: 'sales', menu: [
-    ['sales', 'Daily Sales', 'sales'], ['outstanding', 'Outstanding Payments', 'wallet'], ['release', 'Release Queue', 'box']
+    ['sales', 'Daily Sales', 'sales'], ['outstanding', 'Outstanding Payments', 'wallet'], ['release', 'Not collected', 'box']
   ] }
 };
 const pages = { sales: salesPage, outstanding: salesPage, release: salesPage, layby: laybyPage, returns: returnsPage,
   suppliers: suppliersPage, inventory: inventoryPage, compliance: compliancePage, reports: reportsPage,
   overview: overviewPage, performance: performancePage, settings: settingsPage };
-const extraNames = { performance: 'Sales Performance', outstanding: 'Outstanding Payments', release: 'Release Queue' };
+const extraNames = { performance: 'Sales Performance', outstanding: 'Outstanding Payments', release: 'Not collected' };
 const tourSteps = [
-  ['sales', 'Daily Sales', 'Use New sale to record the item, shop, attendant, price and first payment. Open a row to add a split payment or record handover once fully paid.'],
+  ['sales', 'Daily Sales', 'Use New sale to record the item, shop, attendant, price and first payment. Open a row to add another payment or record item collection once fully paid.'],
   ['layby', 'Lay-by', 'Open an account to see instalments, remaining principal and any overdue penalty.'],
   ['returns', 'Stock Returns', 'Create a stock return, then track the customer outcome independently of supplier handling.'],
   ['suppliers', 'Suppliers', 'Select eligible cases to build a handover. Reopen any dispatch to reprint it or record a partial receipt.'],
@@ -111,6 +111,7 @@ const ctx = {
     notify('Demo reset');
   },
   async openImport(type) { (await import('./excel.js')).importDialog(ctx, type); },
+  async exportTransactions(filters) { await (await import('./excel.js')).exportTransactions(state, filters); },
   async exportSales(filters, base) { await (await import('./excel.js')).exportSales(state, filters, base); },
   async exportReport(data) { await (await import('./excel.js')).exportReport(state, data, role === 'owner'); },
   showDetail: modal,

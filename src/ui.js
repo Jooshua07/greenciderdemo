@@ -33,10 +33,10 @@ export function notify(message, error = false) {
   notify.timer = setTimeout(() => { toast.className = ''; }, 4400);
 }
 export function chip(text) {
-  const type = ['Paid in full', 'Valid', 'Returned', 'Released', 'Collected', 'Settled', 'Verified', 'Replaced'].includes(text) ? 'green' :
+  const type = ['Paid in full', 'Valid', 'Returned', 'Collected', 'Verified', 'Replaced'].includes(text) ? 'green' :
     ['Unpaid', 'Expired', 'Overdue', 'Cancelled'].includes(text) ? 'red' :
     ['Part paid', 'Expiring soon', 'Awaiting dispatch', 'Pending', 'Ready for collection', 'Low stock'].includes(text) ? 'amber' :
-    ['With supplier', 'Partially returned', 'Repair', 'Active'].includes(text) ? 'blue' : 'neutral';
+    ['With supplier', 'Partially returned', 'Repair', 'Active', 'Not collected'].includes(text) ? 'blue' : 'neutral';
   return `<span class="chip ${type}"><i></i>${esc(text)}</span>`;
 }
 export const sub = text => `<small class="sub">${esc(text)}</small>`;
@@ -72,7 +72,7 @@ export function table(headers, rows, emptyText, footer = '') {
 export const textCell = value => esc(value || '—');
 export const dateCell = value => esc(displayDate(value));
 export const amountCell = value => `<span class="amount">${money(value)}</span>`;
-export const section = (title, description, body, actions = '') => `<section class="panel"><div class="panel-head"><div><h2>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>${body}</section>`;
+export const section = (title, description, body, actions = '', titleDetail = '') => `<section class="panel"><div class="panel-head"><div><h2>${esc(title)}${titleDetail ? ` <span class="panel-title-detail">– ${esc(titleDetail)}</span>` : ''}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${actions ? `<div class="actions">${actions}</div>` : ''}</div>${body}</section>`;
 export const notice = (text, glyph = 'info') => `<div class="notice">${icon(glyph, 17)}<span>${esc(text)}</span></div>`;
 export const stat = (title, value, detail, glyph, tone = 'green', href = '') => `<${href ? 'a href="' + esc(href) + '"' : 'div'} class="stat">
   <div class="stat-header"><span>${esc(title)}</span><span class="stat-icon ${tone}">${icon(glyph, 18)}</span></div>

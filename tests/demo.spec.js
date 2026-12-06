@@ -10,7 +10,24 @@ const chooseRole = (page, name) => roles(page).getByRole('link', { name, exact: 
 const label = (page, name) => dialog(page).getByLabel(name, { exact: true });
 const press = (page, name) => dialog(page).getByRole('button', { name, exact: true }).click();
 const saved = page => expect(dialog(page)).not.toBeVisible();
+const chooseDates = page => page.getByRole('button', { name: 'Choose dates', exact: true }).click();
+async function setSalesDates(page, from, to) {
+  await chooseDates(page);
+  await label(page, 'Start date').fill(from);
+  await label(page, 'End date').fill(to);
+  await press(page, 'Apply dates');
+  await saved(page);
+}
 
+function trackDownload(page) {
+  return page.addInitScript(() => {
+    const createObjectURL = URL.createObjectURL;
+    URL.createObjectURL = function (blob) {
+      window.lastDownloadBlob = blob;
+      return createObjectURL.call(URL, blob);
+    };
+  });
+}
 async function downloadedBytes(page, download) {
   if (!(await download.failure())) return readFile(await download.path());
   // Managed browser environments can cancel the disk write after starting a download.
@@ -18,7 +35,7 @@ async function downloadedBytes(page, download) {
   return Buffer.from(bytes);
 }
 
-test('split payment, stock release, shared metrics and persistence', async ({ page }) => {
+test('split payment, item collection, shared metrics and persistence', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/#\/desk\/sales/);
   await expect(roles(page).getByRole('link')).toHaveText(['Owner Portal', 'Administration', 'Daily Sales Desk']);
@@ -36,7 +53,7 @@ test('split payment, stock release, shared metrics and persistence', async ({ pa
   await expect(rows(page, '58-inch QLED TV')).toHaveCount(1);
   await expect(rows(page, '58-inch QLED TV')).toContainText('K3,200');
   await rows(page, '58-inch QLED TV').getByRole('button', { name: /View sale/ }).click();
-  await expect(dialog(page).getByRole('button', { name: 'Record release' })).toBeDisabled();
+  await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toBeDisabled();
   await press(page, 'Add payment');
   await label(page, 'Amount (K)').fill('3201');
   await label(page, 'Method').selectOption('Airtel Money');
@@ -44,22 +61,23 @@ test('split payment, stock release, shared metrics and persistence', async ({ pa
   await expect(dialog(page).getByRole('alert')).toContainText('within the remaining balance');
   await label(page, 'Amount (K)').fill('3200');
   await press(page, 'Save payment');
-  await expect(dialog(page)).toContainText('Fully paid. Release can be recorded separately.');
+  await expect(dialog(page)).toContainText('Not collected');
   await expect(dialog(page).getByRole('row').filter({ hasText: 'Airtel Money' })).toHaveCount(2);
-  await press(page, 'Record release');
-  await press(page, 'Release item');
-  await expect(dialog(page)).toContainText('Released on 06 Dec 2026');
-  await expect(dialog(page).getByRole('button', { name: 'Record release' })).toHaveCount(0);
+  await press(page, 'Record collection');
+  await press(page, 'Confirm collection');
+  await expect(dialog(page)).toContainText('Collected on 06 Dec 2026');
+  await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toHaveCount(0);
   await press(page, 'Close');
   await chooseRole(page, 'Administration');
   await expect(page.getByRole('heading', { name: 'Operations Overview' })).toBeVisible();
   await nav(page).getByRole('link', { name: 'Inventory' }).click();
   const stock = rows(page, '58-inch QLED TV').filter({ hasText: 'Shop 05' }).first();
   await expect(stock.getByRole('cell').nth(2)).toHaveText('7');
-  await expect(rows(page, 'Sale release')).toHaveCount(1);
+  await expect(rows(page, 'Sale collection')).toHaveCount(1);
   await chooseRole(page, 'Owner Portal');
   const recorded = page.locator('.stat').filter({ hasText: 'Recorded sales' });
   await expect(recorded).toContainText('18 sales booked in period');
+  await expect(page.locator('.stat').filter({ hasText: 'Not collected' })).toBeVisible();
   const value = await recorded.innerText();
   await page.reload();
   await expect(page).toHaveURL(/#\/owner\/overview/);
@@ -68,7 +86,8 @@ test('split payment, stock release, shared metrics and persistence', async ({ pa
 
 test('grouping isolates Shop 05 and keeps sale and receipt dates distinct', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'All dates' }).click();
+  await chooseDates(page);
+  await press(page, 'All dates');
   await page.getByLabel('Shop', { exact: true }).selectOption('shop05');
   await page.getByRole('button', { name: 'By shop' }).click();
   const nov5 = page.locator('.day-group').filter({ has: page.getByRole('heading', { name: '05 Nov 2026', exact: true }) });
@@ -88,6 +107,39 @@ test('grouping isolates Shop 05 and keeps sale and receipt dates distinct', asyn
   await expect(rows(page, 'Nov 2026')).not.toHaveCount(0);
 });
 
+test('daily sales displays the selected dates and exports all transactions for the period', async ({ page }) => {
+  await trackDownload(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Sales Register – 06 Dec 2026' })).toBeVisible();
+  await expect(page.getByRole('main').locator('input[type=date]')).toHaveCount(0);
+  await setSalesDates(page, '2026-12-01', '2026-12-06');
+  await expect(page.getByRole('heading', { name: 'Sales Register – 01 Dec – 06 Dec 2026' })).toBeVisible();
+  await page.getByLabel('Shop', { exact: true }).selectOption('online');
+  const exportPeriod = async () => {
+    const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
+    await page.getByRole('button', { name: 'Export transactions' }).click();
+    const download = await downloadEvent;
+    const workbook = new Excel.Workbook();
+    await workbook.xlsx.load(await downloadedBytes(page, download));
+    expect(workbook.worksheets.map(sheet => sheet.name)).toEqual(['Transactions']);
+    return workbook.worksheets[0].getSheetValues().slice(2);
+  };
+  const december = await exportPeriod();
+  const split = december.filter(row => row[4] === 'SL-0101');
+  expect(split.map(row => row[2])).toEqual(['Sale', 'Payment', 'Payment']);
+  expect(split.map(row => row[13]).filter(Boolean)).toEqual([10000, 3200]);
+  expect(december.filter(row => row[2] === 'Sale')).toHaveLength(17);
+  expect(new Set(december.map(row => row[7])).size).toBeGreaterThan(1);
+
+  await setSalesDates(page, '2026-11-06', '2026-11-06');
+  const november = await exportPeriod();
+  const earlierSalePayment = november.find(row => row[4] === 'SL-0110');
+  expect(earlierSalePayment[2]).toBe('Payment');
+  expect(earlierSalePayment[1].toISOString().slice(0, 10)).toBe('2026-11-06');
+  expect(earlierSalePayment[5].toISOString().slice(0, 10)).toBe('2026-11-05');
+  expect(earlierSalePayment[13]).toBe(2000);
+});
+
 test('lay-by adds completed-month penalties and allocates payments to principal', async ({ page }) => {
   await page.goto('/#/admin/layby');
   const account = rows(page, 'R. Juniper');
@@ -103,12 +155,20 @@ test('lay-by adds completed-month penalties and allocates payments to principal'
   await press(page, 'Apply date');
   await expect(account).toContainText('K1,200');
   await account.getByRole('button', { name: 'View', exact: true }).click();
+  await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toBeDisabled();
   await press(page, 'Add instalment');
   await label(page, 'Amount (K)').fill('500');
   await press(page, 'Save instalment');
   await expect(dialog(page)).toContainText('K2,500');
   await expect(dialog(page)).toContainText('K4,700');
   await expect(dialog(page)).toContainText('K1,200');
+  await press(page, 'Add instalment');
+  await label(page, 'Amount (K)').fill('4700');
+  await press(page, 'Save instalment');
+  await expect(dialog(page)).toContainText('Not collected');
+  await press(page, 'Record collection');
+  await press(page, 'Confirm collection');
+  await expect(dialog(page)).toContainText('Collected 06 Jan 2027');
 });
 
 test('returns, dispatch snapshot, partial receipt and independent customer outcome', async ({ page }) => {
@@ -196,13 +256,7 @@ test('compliance renewal is shared and inventory moves against verified stock', 
 });
 
 test('Excel template, reviewed import, typed export and JSON reset/restore', async ({ page }) => {
-  await page.addInitScript(() => {
-    const createObjectURL = URL.createObjectURL;
-    URL.createObjectURL = function (blob) {
-      window.lastDownloadBlob = blob;
-      return createObjectURL.call(URL, blob);
-    };
-  });
+  await trackDownload(page);
   await page.goto('/#/admin/reports');
   await page.getByRole('button', { name: 'Import Excel' }).click();
   const templatePromise = page.waitForEvent('download', { timeout: 20000 });

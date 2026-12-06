@@ -53,6 +53,11 @@ export function saleStatus(state, sale, cutoff) {
   if (paid >= saleValue(sale)) return 'Paid in full';
   return paid > 0 ? 'Part paid' : 'Unpaid';
 }
+export function saleRegisterStatus(state, sale, cutoff) {
+  if (sale.releaseDate && (!cutoff || sale.releaseDate <= cutoff)) return 'Collected';
+  const status = saleStatus(state, sale, cutoff);
+  return status === 'Paid in full' ? 'Not collected' : status;
+}
 export function laybyTotals(state, account, cutoff = state.settings.date) {
   const end = [cutoff, account.cancelDate, account.releaseDate, account.settledDate].filter(Boolean).sort()[0];
   let months = 0;
@@ -72,8 +77,8 @@ export function laybyTotals(state, account, cutoff = state.settings.date) {
 }
 export function laybyStatus(state, account) {
   if (account.cancelDate) return 'Cancelled';
-  if (account.releaseDate) return 'Released';
-  if (laybyTotals(state, account).balance === 0) return 'Settled';
+  if (account.releaseDate) return 'Collected';
+  if (laybyTotals(state, account).balance === 0) return 'Not collected';
   return state.settings.date > account.dueDate ? 'Overdue' : 'Active';
 }
 export function addPayment(state, kind, id, { amount, date, method, reference = '', note = '' }) {
@@ -109,12 +114,12 @@ export function verifyStockLedger(state, productId, shopId) {
 }
 export function releaseSale(state, id) {
   const item = find(state.sales, id);
-  requireThat(item && !item.releaseDate, 'This sale has already been released.');
-  requireThat(saleStatus(state, item) === 'Paid in full', 'Record full payment before releasing the item.');
+  requireThat(item && !item.releaseDate, 'This item has already been collected.');
+  requireThat(saleStatus(state, item, state.settings.date) === 'Paid in full', 'Record full payment before recording collection.');
   requireThat(item.date <= state.settings.date && paymentsFor(state, id).every(line => line.date <= state.settings.date), 'Set the business date on or after the sale and its payments.');
   if (item.productId && find(state.products, item.productId)?.tracked) {
     const balance = stockAt(state, item.productId, item.shopId);
-    requireThat(balance, 'Verify an opening stock count before releasing this tracked item.');
+    requireThat(balance, 'Verify an opening stock count before recording collection of this tracked item.');
     requireThat(balance.available >= item.qty, 'There is insufficient available stock at this location.');
     state.movements.push({ id: newId('MOV'), productId: item.productId, shopId: item.shopId, date: state.settings.date,
       type: 'Sale release', available: -item.qty, damaged: 0, reason: item.id });

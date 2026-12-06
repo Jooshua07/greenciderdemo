@@ -1,5 +1,5 @@
 import { complianceStatus, daysBetween, displayDate, inRange, itemStatus, laybyStatus, laybyTotals, money, monthShift,
-  paidFor, receivedFor, saleMetrics, saleStatus, saleValue, shiftDays, sum } from './model.js';
+  paidFor, receivedFor, saleMetrics, saleRegisterStatus, saleValue, shiftDays, sum } from './model.js';
 import { action, amountCell, chip, dateCell, esc, heading, icon, input, labelName, link, notice, opt, options,
   printDocument, section, select, stat, statGrid, sub, table } from './ui.js';
 import { inventoryRows } from './operations.js';
@@ -14,7 +14,7 @@ export function reportData(state, filters) {
   const metrics = saleMetrics(state, records, from, to);
   const cutoffSales = records.filter(row => row.date <= to);
   const outstanding = sum(cutoffSales, row => saleValue(row) - paidFor(state, row.id, to));
-  const waiting = cutoffSales.filter(row => saleStatus(state, row, to) === 'Paid in full' && (!row.releaseDate || row.releaseDate > to));
+  const waiting = cutoffSales.filter(row => saleRegisterStatus(state, row, to) === 'Not collected');
   const laybys = state.laybys.filter(atShop);
   const laybyIds = new Set(laybys.map(row => row.id));
   const layPayments = state.payments.filter(row => laybyIds.has(row.laybyId) && inRange(row.date, from, to));
@@ -60,7 +60,7 @@ function mainStats(ctx, data, overview = false) {
     stat('Recorded sales', money(metrics.value), metrics.selected.length + ' sales booked in period', 'sales', 'green', overview ? url + 'performance' : ''),
     stat('Actual collections', money(metrics.collections), compare(metrics.collections, prior.collections) + ' vs previous period', 'wallet', 'lime', overview ? url + 'performance' : ''),
     stat('Outstanding sales', money(outstanding), 'All ordinary sales as of period end', 'time', 'amber', overview ? url + (ctx.role === 'owner' ? 'layby' : 'outstanding') : ''),
-    stat('Ready to release', String(waiting.length), 'Fully paid and awaiting handover', 'box', 'blue', overview ? url + (ctx.role === 'owner' ? 'performance' : 'release') : '')
+    stat('Not collected', String(waiting.length), 'Fully paid, awaiting collection', 'box', 'blue', overview ? url + (ctx.role === 'owner' ? 'performance' : 'release') : '')
   ]);
 }
 function trend(state, data, monthly) {
@@ -157,7 +157,7 @@ export function overviewPage(ctx) {
     mainStats(ctx, data, true) + `<div class="overview-grid">${section('Sales and collections', rangeLabel(data.from, data.to),
         trend(state, data, daysBetween(data.from, data.to) > 62))}${followups(ctx, data)}</div>`) +
     (!owner ? section('Recent activity', 'Latest updates recorded in this browser.', table(['Activity', 'Details', 'Date', ''],
-      state.activity.slice(0, 8).map(row => [esc(row.title), esc(row.detail), dateCell(row.date),
+      state.activity.slice(0, 8).map(row => [esc({ 'Item released': 'Item collected', 'Lay-by released': 'Lay-by collected' }[row.title] || row.title), esc(row.detail), dateCell(row.date),
         link('Open', '#/admin/' + row.page, 'table-link')]), 'No recent activity.')) : '');
 }
 export function performancePage(ctx) {

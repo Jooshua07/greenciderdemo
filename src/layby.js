@@ -1,6 +1,6 @@
 import { addPayment, cents, dateValue, displayDate, find, laybyStatus, laybyTotals, money, monthShift, newId, paidFor,
   paymentsFor, requireThat, saleValue, METHODS } from './model.js';
-import { action, amountCell, chip, confirmAction, dateCell, esc, formGrid, heading, input, labelName, modal, nameRequired,
+import { action, amountCell, button, chip, confirmAction, dateCell, esc, formGrid, heading, input, labelName, modal, nameRequired,
   notice, opt, options, paymentFields, section, select, stat, statGrid, sub, table, textCell, textarea } from './ui.js';
 import { paymentTable, saleDetail } from './sales.js';
 
@@ -25,7 +25,7 @@ export function laybyPage(ctx) {
     notice(assumption) + section('Lay-by register', 'Lay-by collections are reported separately from ordinary sales.',
       `<div class="filters compact">${input('search', 'Search lay-by', { value: filters.search, attrs: 'data-filter', placeholder: 'Customer, item or reference' })}
       ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}
-      ${select('status', 'Status', [opt('', 'All statuses'), 'Active', 'Overdue', 'Settled', 'Released', 'Cancelled'], filters.status, 'data-filter')}</div>` +
+      ${select('status', 'Status', [opt('', 'All statuses'), 'Active', 'Overdue', 'Not collected', 'Collected', 'Cancelled'], filters.status, 'data-filter')}</div>` +
       table(['Customer / item', 'Shop', 'Due date', 'Principal paid', 'Principal due', 'Penalty due', 'Remaining', 'Status', ''],
         accounts.map(row => {
           const totals = laybyTotals(state, row);
@@ -96,8 +96,10 @@ function detail(ctx, id) {
         { title: 'Lay-by instalment recorded', detail: row.item, page: 'layby' });
       detail(ctx, id);
       return false;
-    }, 'Save instalment'), 'primary', 'plus') : action('Record release', () => change('Lay-by released', 'Release item',
-      'Record the handover of the fully settled lay-by item.', (draft, account) => {
+    }, 'Save instalment'), 'primary', 'plus') +
+      button('Record collection', 'disabled title="Full payment required"', '', 'box') :
+      action('Record collection', () => change('Lay-by collected', 'Confirm collection',
+      'Record that the customer picked up the fully paid lay-by item.', (draft, account) => {
         requireThat(!account.cancelDate && !account.releaseDate && laybyTotals(draft, account).balance === 0 &&
           account.start <= draft.settings.date && paymentsFor(draft, id).every(line => line.date <= draft.settings.date), 'Full settlement is required.');
         account.releaseDate = draft.settings.date;
@@ -110,7 +112,7 @@ function detail(ctx, id) {
         account.cancelDate = draft.settings.date;
       })) : ''}</div>`;
   modal(row.item, `<div class="detail-meta"><span>${esc(row.id)} · ${esc(row.customer)}${role !== 'owner' ? ' · ' + esc(row.contact) : ''}</span>${chip(status)}</div>
-    <p>Started ${dateCell(row.start)} · Due ${dateCell(row.dueDate)}${row.releaseDate ? ' · Released ' + dateCell(row.releaseDate) : ''}
+    <p>Started ${dateCell(row.start)} · Due ${dateCell(row.dueDate)}${row.releaseDate ? ' · Collected ' + dateCell(row.releaseDate) : ''}
     ${row.cancelDate ? ' · Cancelled ' + dateCell(row.cancelDate) : ''}</p>
     <div class="group-metrics">${[['Original price', row.price], ['Principal paid', totals.principalPaid], ['Principal due', totals.principal],
       ['Penalty charged', totals.penalty], ['Penalty due', totals.penaltyDue], ['Remaining', totals.balance]].map(([label, value]) => `<div>${sub(label)}<b>${money(value)}</b></div>`).join('')}</div>
