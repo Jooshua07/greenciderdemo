@@ -117,14 +117,15 @@ function saleTable(ctx, rows, showDates = true, footer = '') {
       const paid = paidFor(state, row.id, filters.to);
       const balance = saleValue(row) - paid;
       const status = saleRegisterStatus(state, row, filters.to);
-      const reference = [row.id, row.receiptNumber && 'Receipt ' + row.receiptNumber, row.qty > 1 && 'Qty ' + row.qty].filter(Boolean).join(' · ');
+      const reference = [row.receiptNumber && 'Receipt ' + row.receiptNumber, row.qty > 1 && 'Qty ' + row.qty].filter(Boolean).join(' · ');
+      const detailLabel = row.receiptNumber ? row.item + ', receipt ' + row.receiptNumber : row.item;
       return [
-        `<div class="item-cell"><span class="item-icon">${icon('box', 15)}</span><span><b>${esc(row.item)}</b>${sub(reference)}</span></div>`,
+        `<div class="item-cell"><span class="item-icon">${icon('box', 15)}</span><span><b>${esc(row.item)}</b>${reference ? sub(reference) : ''}</span></div>`,
         textCell(labelName(state.shops, row.shopId)), textCell(labelName(state.attendants, row.attendantId)),
         ...(showDates ? [dateCell(row.date)] : []), amountCell(saleValue(row)), amountCell(paid),
         `<span class="amount ${balance ? 'balance' : 'muted'}">${balance ? money(balance) : '—'}</span>`,
         chip(ctx.page === 'outstanding' && status === 'Part paid' ? 'Partially paid' : status),
-        `<button type="button" class="icon-button row-action" aria-label="View sale ${esc(row.item)} ${esc(row.id)}" data-action="${act(() => saleDetail(ctx, row.id))}">${icon('chevron', 17)}</button>`
+        `<button type="button" class="icon-button row-action" aria-label="View sale ${esc(detailLabel)}" data-action="${act(() => saleDetail(ctx, row.id))}">${icon('chevron', 17)}</button>`
       ];
     }), 'No sales match these filters.', footer);
 }
@@ -291,7 +292,7 @@ export function saleDetail(ctx, id) {
       return false;
     }, 'Confirm collection'), 'primary', 'box') : ''}
     ${action('Edit sale', () => saleEditor(ctx, sale))}</div>` : '';
-  modal(sale.item, `<div class="detail-meta"><span>${esc(sale.id)} · ${esc(labelName(state.shops, sale.shopId))} · ${dateCell(sale.date)}
+  modal(sale.item, `<div class="detail-meta"><span>${esc(labelName(state.shops, sale.shopId))} · ${dateCell(sale.date)}
     ${sale.receiptNumber ? ' · Receipt ' + esc(sale.receiptNumber) : ''}</span>${chip(collectionStatus)}</div>
     <div class="group-metrics">${[['Sale total', saleValue(sale)], ['Paid', paid], ['Balance', saleValue(sale) - paid]].map(([label, amount]) => `<div>${sub(label)}<b>${money(amount)}</b></div>`).join('')}</div>
     ${notice(statusText)}${actions}

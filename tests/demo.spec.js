@@ -38,6 +38,7 @@ async function downloadedBytes(page, download) {
 test('split payment, item collection, shared metrics and persistence', async ({ page }) => {
   await page.goto('/');
   await expect(page).toHaveURL(/#\/desk\/sales/);
+  await expect(rows(page, '6 kg washing machine')).not.toContainText('SL-0107');
   await expect(roles(page).getByRole('link')).toHaveText(['Owner Portal', 'Administration', 'Daily Sales Desk']);
   await page.getByRole('button', { name: 'New sale' }).click();
   await label(page, 'Linked catalogue product (optional)').selectOption('P0');
@@ -54,6 +55,7 @@ test('split payment, item collection, shared metrics and persistence', async ({ 
   await expect(rows(page, '58-inch QLED TV')).toContainText('K3,200');
   await rows(page, '58-inch QLED TV').getByRole('button', { name: /View sale/ }).click();
   await expect(dialog(page)).toContainText('Receipt 000735');
+  await expect(dialog(page)).not.toContainText(/SL-[A-Z0-9]+/);
   await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toHaveCount(0);
   await press(page, 'Add payment');
   await label(page, 'Amount (K)').fill('3201');
@@ -192,11 +194,11 @@ test('daily sales resets to today and exports transactions using the active regi
   await page.getByRole('button', { name: /^Outstanding\b/ }).click();
   const status = page.getByLabel('Status', { exact: true });
   await expect(status).toHaveValue('Outstanding');
-  await expect(rows(page, 'SL-0112')).toBeVisible();
-  await expect(rows(page, 'SL-0118')).toHaveCount(0);
+  await expect(rows(page, '32-inch LED TV')).toBeVisible();
+  await expect(rows(page, '240 L chest freezer')).toHaveCount(0);
   await page.getByRole('button', { name: /^Not collected\b/ }).click();
   await expect(status).toHaveValue('Not collected');
-  await expect(rows(page, 'SL-0118')).toBeVisible();
+  await expect(rows(page, '240 L chest freezer')).toBeVisible();
   const pendingPickup = await exportPeriod();
   expect(pendingPickup.map(row => [row[4], row[17]])).toEqual([
     ['SL-0118', 'Not collected'], ['SL-0118', 'Not collected']
