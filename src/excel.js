@@ -6,9 +6,9 @@ import { amountCell, download, esc, formGrid, input, modal, nameRequired, notice
 const workbookType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const excel = async () => (await import('exceljs/dist/exceljs.min.js')).default;
 const configs = {
-  sales: { title: 'Sales', fields: ['Date', 'Item', 'Shop Code', 'Attendant', 'Quantity', 'Unit Price', 'Paid', 'Payment Date', 'Payment Method', 'Reference', 'Note'],
+  sales: { title: 'Sales', fields: ['Date', 'Item', 'Shop Code', 'Attendant', 'Quantity', 'Unit Price', 'Paid', 'Payment Date', 'Payment Method', 'Reference', 'Note', 'Receipt Number'],
     required: ['Date', 'Item', 'Shop Code', 'Attendant', 'Quantity', 'Unit Price'],
-    sample: ['2026-12-06', 'Demo HDMI cable', '05', 'Mika Banda', 1, 250, 100, '2026-12-06', 'Cash', 'DEMO-001', 'Sample row'] },
+    sample: ['2026-12-06', 'Demo HDMI cable', '05', 'Mika Banda', 1, 250, 100, '2026-12-06', 'Cash', 'DEMO-001', 'Sample row', '000042'] },
   returns: { title: 'Returns', fields: ['Received Date', 'Item', 'Source', 'Shop Code', 'Quantity', 'Invoice Reference', 'Contact', 'Fault', 'Supplier', 'Comments'],
     required: ['Received Date', 'Item', 'Source', 'Quantity', 'Fault'],
     sample: ['2026-12-06', 'Demo desk fan', 'Warehouse', 'WH', 1, '', '', 'Fan speed intermittent', 'Kafue Home Supply', 'Sample row'] },
@@ -50,18 +50,18 @@ const code = (state, id) => find(state.shops, id)?.code || '';
 function salesSheets(state, rows, payments, cutoff) {
   return [
     ['Sales', ['Sale ID', d('Date'), 'Item', 'Shop Code', 'Shop', 'Attendant', 'SKU', 'Quantity', k('Unit Price'), k('Value'),
-      k('Paid at Cutoff'), k('Balance at Cutoff'), 'Payment Status', d('Item Collection Date'), 'Note'],
+      k('Paid at Cutoff'), k('Balance at Cutoff'), 'Payment Status', d('Item Collection Date'), 'Note', 'Receipt Number'],
     rows.map(row => {
       const paid = paidFor(state, row.id, cutoff);
       return [row.id, row.date, row.item, code(state, row.shopId), name(state.shops, row.shopId), name(state.attendants, row.attendantId),
         find(state.products, row.productId)?.sku, row.qty, row.unitPrice, saleValue(row), paid, saleValue(row) - paid, saleStatus(state, row, cutoff),
-        row.releaseDate && (!cutoff || row.releaseDate <= cutoff) ? row.releaseDate : '', row.note];
+        row.releaseDate && (!cutoff || row.releaseDate <= cutoff) ? row.releaseDate : '', row.note, row.receiptNumber];
     })],
-    ['Sale Payments', ['Payment ID', 'Sale ID', 'Item', 'Shop Code', 'Attendant', d('Sale Date'), d('Payment Date'), k('Amount'), 'Method', 'Reference', 'Note'],
+    ['Sale Payments', ['Payment ID', 'Sale ID', 'Item', 'Shop Code', 'Attendant', d('Sale Date'), d('Payment Date'), k('Amount'), 'Method', 'Reference', 'Note', 'Receipt Number'],
       payments.map(row => {
         const sale = find(state.sales, row.saleId);
         return [row.id, row.saleId, sale.item, code(state, sale.shopId), name(state.attendants, sale.attendantId),
-          sale.date, row.date, row.amount, row.method, row.reference, row.note];
+          sale.date, row.date, row.amount, row.method, row.reference, row.note, sale.receiptNumber];
       })]
   ];
 }
@@ -72,17 +72,17 @@ export async function exportTransactions(state, { from, to }, base) {
   const rows = [
     ...base.filter(sale => inRange(sale.date, from, to)).map(sale => [
       sale.date, 'Sale', sale.id, ...details(sale), sale.qty, sale.unitPrice, saleValue(sale), null, '', '', sale.note,
-      saleRegisterStatus(state, sale, to)
+      saleRegisterStatus(state, sale, to), sale.receiptNumber
     ]),
     ...state.payments.filter(payment => sales.has(payment.saleId) && inRange(payment.date, from, to)).map(payment => [
       payment.date, 'Payment', payment.id, ...details(sales.get(payment.saleId)), null, null, null, payment.amount,
-      payment.method, payment.reference, payment.note, saleRegisterStatus(state, sales.get(payment.saleId), to)
+      payment.method, payment.reference, payment.note, saleRegisterStatus(state, sales.get(payment.saleId), to), sales.get(payment.saleId).receiptNumber
     ])
   ].sort((a, b) => a[0].localeCompare(b[0]) || b[1].localeCompare(a[1]));
   const period = from === to ? from || 'All-Dates' : (from || 'Start') + '_to_' + (to || 'Present');
   return buildWorkbook('Green-Cider-Transactions-' + period + '.xlsx', [
     ['Transactions', [d('Transaction Date'), 'Transaction Type', 'Transaction ID', 'Sale ID', d('Sale Date'), 'Item', 'Shop Code', 'Shop', 'Attendant',
-      'Quantity', k('Unit Price'), k('Sale Amount'), k('Payment Amount'), 'Payment Method', 'Payment Reference', 'Note', 'Sale Status at Period End'], rows]
+      'Quantity', k('Unit Price'), k('Sale Amount'), k('Payment Amount'), 'Payment Method', 'Payment Reference', 'Note', 'Sale Status at Period End', 'Receipt Number'], rows]
   ]);
 }
 export async function exportSales(state, filters, base) {
@@ -231,7 +231,7 @@ function evaluate(type, workbook, worksheet, mapping, state) {
         const method = blank(values['Payment Method']) ? 'Unknown' : METHODS.find(method => lower(method) === lower(values['Payment Method']));
         requireThat(method, 'Unrecognised payment method.');
         record = { date, item: nameRequired(values.Item, 'Item'), shopId, attendantId: match(state.attendants, values.Attendant, 'name', 'Attendant'),
-          qty, unitPrice, note: clean(values.Note), paid, payDate, method, reference: clean(values.Reference) };
+          qty, unitPrice, note: clean(values.Note), receiptNumber: clean(values['Receipt Number']), paid, payDate, method, reference: clean(values.Reference) };
         key = saleKey(record);
         seen = sales;
       } else if (type === 'returns') {

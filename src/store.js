@@ -42,6 +42,7 @@ function validate(state) {
   const optional = (key, id) => !id || has(key, id);
   const validDate = value => !value || dateValue(value);
   requireThat(state.sales.every(row => has('shops', row.shopId) && has('attendants', row.attendantId) && optional('products', row.productId)
+    && (row.receiptNumber == null || typeof row.receiptNumber === 'string')
     && row.qty > 0 && row.unitPrice > 0 && Number.isSafeInteger(saleValue(row)) && validDate(row.releaseDate)
     && paidFor(state, row.id) <= saleValue(row) && (!row.releaseDate || paidFor(state, row.id, row.releaseDate) === saleValue(row))), 'Invalid sale or sale balance.');
   requireThat(state.laybys.every(row => has('shops', row.shopId) && row.price > 0 && row.start <= row.dueDate &&

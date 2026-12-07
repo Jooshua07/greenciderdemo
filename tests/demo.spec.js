@@ -44,16 +44,17 @@ test('split payment, item collection, shared metrics and persistence', async ({ 
   await label(page, 'Shop').fill('05');
   await label(page, 'Name (attendant)').fill('Mika Banda');
   await label(page, 'Initial payment (optional, K)').fill('10000');
-  await label(page, 'Sale note').fill('Pitch split payment test');
+  await label(page, 'Receipt number (optional)').fill('000735');
   await expect(dialog(page).locator('.form-summary')).toContainText('K3,200');
   await label(page, 'Initial payment (optional, K)').press('Enter');
   await saved(page);
 
-  await page.getByRole('textbox', { name: 'Search sales' }).fill('Pitch split payment test');
+  await page.getByRole('textbox', { name: 'Search sales' }).fill('000735');
   await expect(rows(page, '58-inch QLED TV')).toHaveCount(1);
   await expect(rows(page, '58-inch QLED TV')).toContainText('K3,200');
   await rows(page, '58-inch QLED TV').getByRole('button', { name: /View sale/ }).click();
-  await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toBeDisabled();
+  await expect(dialog(page)).toContainText('Receipt 000735');
+  await expect(dialog(page).getByRole('button', { name: 'Record collection' })).toHaveCount(0);
   await press(page, 'Add payment');
   await label(page, 'Amount (K)').fill('3201');
   await label(page, 'Method').selectOption('Airtel Money');
@@ -82,6 +83,61 @@ test('split payment, item collection, shared metrics and persistence', async ({ 
   await page.reload();
   await expect(page).toHaveURL(/#\/owner\/overview/);
   await expect(recorded).toHaveText(value.replaceAll('\n', ' '), { useInnerText: true });
+});
+
+test('new sales capture receipt numbers and only offer collection at zero balance', async ({ page }) => {
+  await trackDownload(page);
+  await page.goto('/#/desk/release');
+  const queueCard = page.locator('.stat');
+  await expect(queueCard).toHaveCount(1);
+  await expect(queueCard).toContainText('Items not collected');
+  await expect(page.getByRole('heading', { name: 'Items Awaiting Pickup' })).toBeVisible();
+  const startingCount = Number(await queueCard.locator('strong').innerText());
+  await nav(page).getByRole('link', { name: 'Daily Sales' }).click();
+
+  async function newSale(item, receipt, qty, initial) {
+    await page.getByRole('button', { name: 'New sale' }).click();
+    await label(page, 'Item description').fill(item);
+    await label(page, 'Shop').fill('05');
+    await label(page, 'Name (attendant)').fill('Mika Banda');
+    await label(page, 'Receipt number (optional)').fill(receipt);
+    await label(page, 'Quantity').fill(qty);
+    await label(page, 'Unit price (K)').fill('100');
+    await expect(dialog(page).getByRole('group', { name: 'Item collection' })).toBeHidden();
+    await label(page, 'Initial payment (optional, K)').fill(initial);
+  }
+
+  await newSale('Counter pickup example', '000081', '2', '200');
+  const collected = dialog(page).getByRole('radio', { name: 'Collected', exact: true });
+  const notCollected = dialog(page).getByRole('radio', { name: 'Not collected', exact: true });
+  await expect(notCollected).toBeChecked();
+  await collected.check();
+  await label(page, 'Initial payment (optional, K)').fill('199');
+  await expect(collected).toBeHidden();
+  await label(page, 'Initial payment (optional, K)').fill('200');
+  await expect(notCollected).toBeChecked();
+  await collected.check();
+  await press(page, 'Save sale');
+  await saved(page);
+  await expect(rows(page, 'Counter pickup example').getByText('Collected', { exact: true })).toBeVisible();
+
+  await newSale('Pickup later example', '000082', '3', '300');
+  await expect(notCollected).toBeChecked();
+  await press(page, 'Save sale');
+  await saved(page);
+  const downloadEvent = page.waitForEvent('download', { timeout: 15000 });
+  await page.getByRole('button', { name: 'Export transactions' }).click();
+  const workbook = new Excel.Workbook();
+  await workbook.xlsx.load(await downloadedBytes(page, await downloadEvent));
+  const transactionRows = workbook.getWorksheet('Transactions').getSheetValues().slice(2);
+  expect(transactionRows.filter(row => row[18] === '000082').map(row => row[2])).toEqual(['Sale', 'Payment']);
+
+  await nav(page).getByRole('link', { name: 'Not collected', exact: true }).click();
+  await expect(queueCard.locator('strong')).toHaveText(String(startingCount + 3));
+  await page.getByRole('textbox', { name: 'Search sales' }).fill('000082');
+  await expect(queueCard.locator('strong')).toHaveText('3');
+  await expect(rows(page, 'Pickup later example')).toContainText('Receipt 000082');
+  await expect(rows(page, 'Counter pickup example')).toHaveCount(0);
 });
 
 test('grouping isolates Shop 05 and keeps sale and receipt dates distinct', async ({ page }) => {
@@ -172,19 +228,24 @@ test('Outstanding Payments shows the count and balance for its payment status fi
   await expect(page.getByRole('heading', { name: 'Outstanding Balances', exact: true })).toBeVisible();
   const cards = page.locator('.stats .stat');
   await expect(cards).toHaveCount(2);
-  const count = cards.filter({ hasText: 'Outstanding payments' }).locator('strong');
+  const count = cards.filter({ hasText: 'Sales with a balance' }).locator('strong');
   const amount = cards.filter({ hasText: 'Total outstanding' }).locator('strong');
   const status = page.getByLabel('Status', { exact: true });
   await expect(status.locator('option')).toHaveText(['All outstanding', 'Unpaid', 'Partially paid']);
+  await expect(page.getByRole('button', { name: 'By day', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await setSalesDates(page, '2026-12-06', '2026-12-06');
   await expect(count).toHaveText('3');
   await expect(amount).toHaveText('K8,600');
+  const dayMetrics = page.locator('.day-group .group-metrics');
+  await expect(dayMetrics.locator('small')).toHaveText(['Sales with a balance', 'Outstanding balance']);
+  await expect(dayMetrics.locator('b')).toHaveText(['3', 'K8,600']);
   await status.selectOption('Unpaid');
   await expect(count).toHaveText('1');
   await expect(amount).toHaveText('K3,500');
   await status.selectOption({ label: 'Partially paid' });
   await expect(count).toHaveText('2');
   await expect(amount).toHaveText('K5,100');
+  await expect(dayMetrics.locator('b')).toHaveText(['2', 'K5,100']);
   await expect(rows(page, 'Partially paid')).toHaveCount(2);
   await expect(rows(page, 'Unpaid')).toHaveCount(0);
 

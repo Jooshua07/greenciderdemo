@@ -106,6 +106,7 @@ main:focus { outline: none; }
 .icon-button:hover { background: #edf3eb; color: #234735; }
 .stats { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 13px; margin: 0 0 22px; }
 .stats.stats-pair { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.stats.stats-single { grid-template-columns: minmax(0, 340px); }
 .stat {
   display: grid; gap: 5px; padding: 14px 15px 13px; background: var(--paper); border: 1px solid var(--border);
   border-radius: var(--radius); min-width: 0; box-shadow: 0 1px 2px #243b2907;
@@ -147,7 +148,7 @@ button.stat small { display: flex; justify-content: space-between; align-items: 
 .search svg { flex: 0 0 auto; }
 .field { display: grid; gap: 4px; min-width: 0; font-weight: 650; }
 .field span { font-size: 12px; color: #3d5146; }
-input:not([type=checkbox]), select, textarea {
+input:not([type=checkbox], [type=radio]), select, textarea {
   min-height: 36px; min-width: 0; color: var(--text); background-color: #fff; border: 1px solid #dce5dc; border-radius: 7px;
   padding: 5px 8px; line-height: 1.38; font-size: 12.5px; font-weight: 500;
 }
@@ -248,6 +249,11 @@ dialog::backdrop { background: #132d2180; }
 .form-grid .wide { grid-column: 1/-1; }
 .form-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 8px 10px; margin-bottom: 10px; background: #eff5ed; border-radius: 6px; color: #3a5846; }
 .form-summary b { color: var(--green); padding-left: 3px; }
+.collection-choice { display: flex; gap: 8px; flex-wrap: wrap; border: 0; margin: 0 0 10px; padding: 0; }
+.collection-choice legend { padding: 0; margin-bottom: 5px; color: #3d5146; font-size: 12px; font-weight: 650; }
+.collection-choice label { display: flex; align-items: center; gap: 6px; padding: 5px 9px; border: 1px solid var(--border); border-radius: 7px; cursor: pointer; }
+.collection-choice label:has(input:checked) { background: #e6f1e9; border-color: #a9c0af; }
+.collection-choice input { accent-color: #20563e; }
 .form-error { background: #fff0ed; color: #963c35; border-radius: 7px; padding: 8px 10px; margin-top: 10px; }
 .check { display: flex; align-items: center; gap: 8px; color: #3e5848; min-height: 25px; }
 input[type=checkbox] { accent-color: #20563e; }

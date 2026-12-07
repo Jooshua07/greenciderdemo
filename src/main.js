@@ -65,7 +65,7 @@ function currentRoute() {
 function filtersFor(route = role + '/' + page) {
   if (!cache.has(route)) {
     const target = route.split('/').at(-1);
-    const defaults = { mode: 'all', index: 0, search: '', status: '', shop: '', attendant: '', from: '', to: '' };
+    const defaults = { mode: target === 'outstanding' ? 'day' : 'all', index: 0, search: '', status: '', shop: '', attendant: '', from: '', to: '' };
     if (target === 'sales') Object.assign(defaults, { from: state.settings.date, to: state.settings.date });
     if (['reports', 'overview', 'performance'].includes(target)) Object.assign(defaults, { preset: 'month', ...presetDates('month', state.settings.date) });
     cache.set(route, defaults);
