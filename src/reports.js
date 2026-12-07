@@ -4,6 +4,18 @@ import { action, amountCell, chip, dateCell, esc, heading, icon, input, labelNam
   printDocument, section, select, stat, statGrid, sub, table } from './ui.js';
 import { inventoryRows } from './operations.js';
 import { saleDetail } from './sales.js';
+import { barChart, overviewChart } from './overview-charts.js';
+
+const monthWindows = { months2: 2, months6: 6, year: 12 };
+const overviewPresets = [
+  opt('month', 'Month to date'), opt('week', 'Last 7 days'), opt('fortnight', 'Last 14 days'),
+  opt('last-month', 'Previous month'), opt('days30', 'Last 30 days'), opt('months2', 'Last 2 months')
+];
+const ownerPresets = [opt('months6', 'Last 6 months'), opt('year', 'Last 12 months')];
+const monthFormat = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const monthLabel = date => monthFormat.format(new Date(date + 'T00:00:00Z'));
+const firstOfMonth = date => date.slice(0, 8) + '01';
+const endOfMonth = date => shiftDays(monthShift(firstOfMonth(date), 1), -1);
 
 export function reportData(state, filters) {
   const to = filters.to || state.settings.date;
@@ -18,50 +30,95 @@ export function reportData(state, filters) {
   const laybys = state.laybys.filter(atShop);
   const laybyIds = new Set(laybys.map(row => row.id));
   const layPayments = state.payments.filter(row => laybyIds.has(row.laybyId) && inRange(row.date, from, to));
-  const range = daysBetween(from, to) + 1;
-  const comparison = ['month', 'last-month'].includes(filters.preset) ? previousMonth(from, to) :
-    { from: shiftDays(from, -range), to: shiftDays(from, -1) };
+  const preset = filters.preset || 'month';
+  const comparison = previousPeriod(preset, from, to);
   const { from: priorFrom, to: priorTo } = comparison;
   const prior = saleMetrics(state, records, priorFrom, priorTo);
   const returns = state.returnCases.filter(atShop);
   const returnIds = new Set(returns.map(row => row.id));
   const dispatches = state.dispatches.map(batch => ({ ...batch, lines: batch.lines.filter(line => returnIds.has(line.caseId)) })).filter(batch => batch.lines.length);
-  return { from, to, shop, priorFrom, priorTo, prior, metrics, waiting, outstanding, records, laybys, layPayments, returns, dispatches,
+  return { from, to, preset, shop, priorFrom, priorTo, prior, metrics, waiting, outstanding, records, laybys, layPayments, returns, dispatches,
     compliance: state.compliance.filter(atShop), inventory: inventoryRows(state, { shop }) };
 }
 const compare = (current, previous) => previous ? new Intl.NumberFormat('en-ZM', { style: 'percent', signDisplay: 'exceptZero', maximumFractionDigits: 1 }).format((current - previous) / previous) : '—';
 const rangeLabel = (from, to) => displayDate(from) + ' – ' + displayDate(to);
 function previousMonth(from, to) {
-  const first = from.slice(0, 8) + '01';
-  const fullMonth = from === first && to === shiftDays(monthShift(first, 1), -1);
+  const first = firstOfMonth(from);
+  const fullMonth = from === first && to === endOfMonth(from);
   return { from: monthShift(from, -1), to: fullMonth ? shiftDays(first, -1) : monthShift(to, -1) };
+}
+function previousPeriod(preset, from, to) {
+  if (preset === 'month' || preset === 'last-month') return previousMonth(from, to);
+  const months = monthWindows[preset];
+  if (months) {
+    const priorEnd = monthShift(to, -months);
+    return { from: monthShift(from, -months), to: to === endOfMonth(to) ? endOfMonth(priorEnd) : priorEnd };
+  }
+  const range = daysBetween(from, to) + 1;
+  return { from: shiftDays(from, -range), to: shiftDays(from, -1) };
 }
 export function periodControls(ctx) {
   const { filters, state } = ctx;
+  const overview = ctx.page === 'overview';
+  const presets = overview ?
+    [...overviewPresets, ...(ctx.role === 'owner' ? ownerPresets : []), opt('custom', 'Custom')] :
+    [opt('custom', 'Custom range'), opt('week', 'Last 7 days'), opt('month', 'Month to date'),
+      opt('last-month', 'Previous month'), opt('days30', 'Last 30 days')];
+  const datesVisible = !overview || filters.preset === 'custom';
+  const dateAttrs = overview ? `data-filter max="${state.settings.date}"` : 'data-filter';
   return `<div class="filters period compact">
-    ${select('preset', 'Period', [opt('custom', 'Custom range'), opt('week', 'Last 7 days'), opt('month', 'Month to date'),
-      opt('last-month', 'Previous month'), opt('days30', 'Last 30 days')], filters.preset || 'month', 'data-preset')}
-    ${input('from', 'From', { type: 'date', value: filters.from, attrs: 'data-filter' })}
-    ${input('to', 'To', { type: 'date', value: filters.to, attrs: 'data-filter' })}
+    ${select('preset', 'Period', presets, filters.preset || 'month', 'data-preset')}
+    ${datesVisible ? input('from', 'From', { type: 'date', value: filters.from, attrs: dateAttrs }) +
+      input('to', 'To', { type: 'date', value: filters.to, attrs: dateAttrs }) : ''}
     ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}
   </div>`;
 }
 export function presetDates(preset, asOf) {
-  const currentMonth = asOf.slice(0, 8) + '01';
+  const currentMonth = firstOfMonth(asOf);
+  const months = monthWindows[preset];
   if (preset === 'week') return { from: shiftDays(asOf, -6), to: asOf };
+  if (preset === 'fortnight') return { from: shiftDays(asOf, -13), to: asOf };
   if (preset === 'days30') return { from: shiftDays(asOf, -29), to: asOf };
   if (preset === 'last-month') return { from: monthShift(currentMonth, -1), to: shiftDays(currentMonth, -1) };
+  if (months) return { from: monthShift(currentMonth, 1 - months), to: asOf };
   return { from: currentMonth, to: asOf };
+}
+function overviewCaption(data) {
+  if (data.preset === 'month') return monthLabel(data.to) + ' · Through ' + displayDate(data.to).slice(0, -5).replace(/^0/, '');
+  if (data.preset === 'last-month') return monthLabel(data.to);
+  return rangeLabel(data.from, data.to);
+}
+function salesCountText(data) {
+  const count = data.metrics.selected.length;
+  const attention = {
+    month: 'this month', 'last-month': 'last month', week: 'in the last 7 days', fortnight: 'in the last 14 days',
+    days30: 'in the last 30 days', months2: 'in the last 2 months', months6: 'in the last 6 months',
+    year: 'in the last 12 months', custom: 'in the selected dates'
+  };
+  return count + (count === 1 ? ' sale booked ' : ' sales booked ') + attention[data.preset];
+}
+function collectionsComparison(data) {
+  const periods = {
+    week: 'the previous week', fortnight: 'the previous 14 days', days30: 'the previous 30 days',
+    months2: 'the previous 2 months', months6: 'the previous 6 months', year: 'the previous 12 months'
+  };
+  let period = periods[data.preset] || rangeLabel(data.priorFrom, data.priorTo);
+  if (data.preset === 'month') period = data.to === endOfMonth(data.to) ? 'last month' : 'the same dates last month';
+  if (data.preset === 'last-month') period = monthLabel(data.priorFrom);
+  return data.prior.collections ? compare(data.metrics.collections, data.prior.collections) + ' vs ' + period :
+    'No collections in ' + period;
 }
 function mainStats(ctx, data, overview = false) {
   const { metrics, prior, waiting, outstanding } = data;
   const url = ctx.role === 'owner' ? '#/owner/' : '#/admin/';
   return statGrid([
-    stat('Recorded sales', money(metrics.value), metrics.selected.length + ' sales booked in period', 'sales', 'green', overview ? url + 'performance' : ''),
-    stat('Actual collections', money(metrics.collections), compare(metrics.collections, prior.collections) + ' vs previous period', 'wallet', 'lime', overview ? url + 'performance' : ''),
+    stat('Recorded sales', money(metrics.value), overview ? salesCountText(data) : metrics.selected.length + ' sales booked in period',
+      'sales', 'green', overview ? url + 'performance' : ''),
+    stat('Actual collections', money(metrics.collections), overview ? collectionsComparison(data) : compare(metrics.collections, prior.collections) + ' vs previous period',
+      'wallet', 'lime', overview ? url + 'performance' : ''),
     stat('Outstanding sales', money(outstanding), 'All ordinary sales as of period end', 'time', 'amber', overview ? url + (ctx.role === 'owner' ? 'layby' : 'outstanding') : ''),
     stat('Not collected', String(waiting.length), 'Fully paid, awaiting collection', 'box', 'blue', overview ? url + (ctx.role === 'owner' ? 'performance' : 'release') : '')
-  ]);
+  ], overview ? 'overview-stats' : '');
 }
 function trend(state, data, monthly) {
   const dates = new Set([data.from, data.to]);
@@ -73,11 +130,7 @@ function trend(state, data, monthly) {
     const metrics = saleMetrics(state, data.records, start, end);
     return { label: monthly ? displayDate(day).slice(3) : displayDate(day).slice(0,6), value: metrics.value, collections: metrics.collections };
   });
-  const max = Math.max(1, ...periods.flatMap(row => [row.value, row.collections]));
-  return `<div class="chart-wrap"><div class="legend"><span><i></i>Recorded sales</span><span><i></i>Collections</span></div>
-    <div class="chart" aria-label="Recorded sales and actual collections by ${monthly ? 'month' : 'day'}">
-    ${periods.map(row => `<div class="bar-group" tabindex="0" title="${esc(row.label + ' · Sales ' + money(row.value) + ' · Collections ' + money(row.collections))}">
-      <div class="bar-pair"><i style="height:${100*row.value/max}%"></i><i style="height:${100*row.collections/max}%"></i></div><span>${esc(row.label)}</span></div>`).join('')}</div></div>`;
+  return barChart(periods, monthly ? 'month' : 'day');
 }
 function performanceTables(ctx, data, printable = false) {
   const { state, filters } = ctx;
@@ -150,12 +203,17 @@ export function overviewPage(ctx) {
   const { state, role, filters } = ctx;
   const data = reportData(state, filters);
   const owner = role === 'owner';
-  return heading(owner ? 'Owner Overview' : 'Operations Overview', owner ?
-    'See trading activity and operational commitments across the business.' : 'Review payments, stock returns and upcoming work.',
+  let periodError = '';
+  if (data.preset === 'custom' && (!filters.from || !filters.to)) periodError = 'Choose a start date and an end date.';
+  else if (data.from > data.to) periodError = 'Select an end date on or after the start date.';
+  else if (data.to > state.settings.date) periodError = 'Select dates on or before the business date.';
+  else if (!owner && data.preset === 'custom' && data.to >= monthShift(data.from, 2)) periodError = 'Choose a range of two months or less.';
+  return heading(owner ? 'Owner Overview' : 'Operations Overview', overviewCaption(data),
     link(owner ? 'View reports' : 'Open Daily Sales', '#/' + role + '/' + (owner ? 'reports' : 'sales'), 'btn primary')) +
-    periodControls(ctx) + (data.from > data.to ? notice('Select an end date on or after the start date.') :
-    mainStats(ctx, data, true) + `<div class="overview-grid">${section('Sales and collections', rangeLabel(data.from, data.to),
-        trend(state, data, daysBetween(data.from, data.to) > 62))}${followups(ctx, data)}</div>`) +
+    periodControls(ctx) + (periodError ? notice(periodError) :
+    mainStats(ctx, data, true) + `<div class="overview-grid">${section('Sales and collections',
+      rangeLabel(data.from, data.to) + ' · Compared with ' + rangeLabel(data.priorFrom, data.priorTo),
+      overviewChart(state, data))}${followups(ctx, data)}</div>`) +
     (!owner ? section('Recent activity', 'Latest updates recorded in this browser.', table(['Activity', 'Details', 'Date', ''],
       state.activity.slice(0, 8).map(row => [esc({ 'Item released': 'Item collected', 'Lay-by released': 'Lay-by collected' }[row.title] || row.title), esc(row.detail), dateCell(row.date),
         link('Open', '#/admin/' + row.page, 'table-link')]), 'No recent activity.')) : '');

@@ -79,7 +79,7 @@ test('split payment, item collection, shared metrics and persistence', async ({ 
   await expect(rows(page, 'Sale collection')).toHaveCount(1);
   await chooseRole(page, 'Owner Portal');
   const recorded = page.locator('.stat').filter({ hasText: 'Recorded sales' });
-  await expect(recorded).toContainText('18 sales booked in period');
+  await expect(recorded).toContainText('18 sales booked this month');
   await expect(page.locator('.stat').filter({ hasText: 'Not collected' })).toBeVisible();
   const value = await recorded.innerText();
   await page.reload();
@@ -436,6 +436,67 @@ test('Excel template, reviewed import, typed export and JSON reset/restore', asy
   await press(page, 'Replace data');
   await saved(page);
   await expect(page.getByText('No Excel imports have been committed.')).toHaveCount(0);
+});
+
+test('overview period controls show role-specific charts and comparison periods', async ({ page }) => {
+  await page.goto('/#/admin/overview');
+  const period = page.getByLabel('Period', { exact: true });
+  const subtitle = page.locator('.heading p');
+  const sales = page.locator('.stat').filter({ hasText: 'Recorded sales' });
+  const collections = page.locator('.stat').filter({ hasText: 'Actual collections' });
+  const lines = page.locator('.line-figure');
+  const dailyBars = page.locator('.chart-compact .bar-group');
+  const monthlyBars = page.locator('.chart-months .bar-group');
+  await expect(subtitle).toHaveText('December 2026 · Through 6 Dec');
+  await expect(period).toHaveValue('month');
+  await expect(period.locator('option')).toHaveText([
+    'Month to date', 'Last 7 days', 'Last 14 days', 'Previous month', 'Last 30 days', 'Last 2 months', 'Custom'
+  ]);
+  await expect(page.getByLabel('From', { exact: true })).toHaveCount(0);
+  await expect(sales).toContainText('17 sales booked this month');
+  await expect(collections).toContainText('vs the same dates last month');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first().locator('circle')).toHaveCount(3);
+  await expect(lines.first().locator('svg')).toHaveAttribute('aria-label', /01 Dec 2026 – 02 Dec 2026 K21,700/);
+  await expect(lines.last().locator('svg')).toHaveAttribute('aria-label', /01 Dec 2026 – 02 Dec 2026 K18,200/);
+
+  await period.selectOption('week');
+  await expect(subtitle).toHaveText('30 Nov 2026 – 06 Dec 2026');
+  await expect(dailyBars).toHaveCount(7);
+  await expect(sales).toContainText('booked in the last 7 days');
+  await expect(collections).toContainText('+220.7% vs the previous week');
+  await period.selectOption('fortnight');
+  await expect(dailyBars).toHaveCount(14);
+  await period.selectOption('last-month');
+  await expect(subtitle).toHaveText('November 2026');
+  await expect(lines.first().locator('circle')).toHaveCount(3);
+  await expect(collections).toContainText('vs October 2026');
+  await period.selectOption('days30');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.first().locator('circle')).toHaveCount(3);
+  await expect(collections).toContainText('+101.3% vs the previous 30 days');
+  await period.selectOption('months2');
+  await expect(subtitle).toHaveText('01 Nov 2026 – 06 Dec 2026');
+  await expect(lines.first().locator('circle')).toHaveCount(6);
+
+  await period.selectOption('custom');
+  await expect(page.getByLabel('From', { exact: true })).toBeVisible();
+  await page.getByLabel('From', { exact: true }).fill('2026-12-01');
+  await page.getByLabel('To', { exact: true }).fill('2026-12-03');
+  await expect(dailyBars).toHaveCount(3);
+  await expect(subtitle).toHaveText('01 Dec 2026 – 03 Dec 2026');
+  await page.getByLabel('From', { exact: true }).fill('2026-06-01');
+  await expect(page.getByText('Choose a range of two months or less.')).toBeVisible();
+
+  await chooseRole(page, 'Owner Portal');
+  await expect(period.locator('option')).toContainText(['Last 6 months', 'Last 12 months']);
+  await period.selectOption('months6');
+  await expect(monthlyBars).toHaveCount(6);
+  await expect(lines).toHaveCount(0);
+  await period.selectOption('year');
+  await expect(monthlyBars).toHaveCount(12);
+  await expect(collections).toContainText('No collections in the previous 12 months');
+  await expect(page.getByLabel('To', { exact: true })).toHaveCount(0);
 });
 
 test('owner mobile navigation and responsive tables, with no page errors', async ({ page }) => {
