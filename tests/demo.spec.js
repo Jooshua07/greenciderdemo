@@ -444,7 +444,9 @@ test('overview period controls show role-specific charts and comparison periods'
   const subtitle = page.locator('.heading p');
   const sales = page.locator('.stat').filter({ hasText: 'Recorded sales' });
   const collections = page.locator('.stat').filter({ hasText: 'Actual collections' });
-  const lines = page.locator('.line-figure');
+  const lineChart = page.locator('.overview-line-chart');
+  const salesPoints = lineChart.locator('.line-dots.line-sales circle');
+  const collectionPoints = lineChart.locator('.line-dots.line-collections circle');
   const dailyBars = page.locator('.chart-compact .bar-group');
   const monthlyBars = page.locator('.chart-months .bar-group');
   await expect(subtitle).toHaveText('December 2026 · Through 6 Dec');
@@ -455,10 +457,11 @@ test('overview period controls show role-specific charts and comparison periods'
   await expect(page.getByLabel('From', { exact: true })).toHaveCount(0);
   await expect(sales).toContainText('17 sales booked this month');
   await expect(collections).toContainText('vs the same dates last month');
-  await expect(lines).toHaveCount(2);
-  await expect(lines.first().locator('circle')).toHaveCount(3);
-  await expect(lines.first().locator('svg')).toHaveAttribute('aria-label', /01 Dec 2026 – 02 Dec 2026 K21,700/);
-  await expect(lines.last().locator('svg')).toHaveAttribute('aria-label', /01 Dec 2026 – 02 Dec 2026 K18,200/);
+  await expect(lineChart).toHaveCount(1);
+  await expect(lineChart.locator('polyline')).toHaveCount(2);
+  await expect(salesPoints).toHaveCount(6);
+  await expect(collectionPoints).toHaveCount(6);
+  await expect(salesPoints.last().locator('title')).toHaveText('06 Dec 2026 · Recorded sales K44,950 · Actual collections K36,350');
 
   await period.selectOption('week');
   await expect(subtitle).toHaveText('30 Nov 2026 – 06 Dec 2026');
@@ -469,15 +472,19 @@ test('overview period controls show role-specific charts and comparison periods'
   await expect(dailyBars).toHaveCount(14);
   await period.selectOption('last-month');
   await expect(subtitle).toHaveText('November 2026');
-  await expect(lines.first().locator('circle')).toHaveCount(3);
+  await expect(salesPoints).toHaveCount(30);
+  await expect(collectionPoints).toHaveCount(30);
+  await expect(salesPoints.last().locator('title')).toHaveText('30 Nov 2026 · Recorded sales K0 · Actual collections K0');
   await expect(collections).toContainText('vs October 2026');
   await period.selectOption('days30');
-  await expect(lines).toHaveCount(2);
-  await expect(lines.first().locator('circle')).toHaveCount(3);
+  await expect(lineChart).toHaveCount(1);
+  await expect(salesPoints).toHaveCount(30);
+  await expect(collectionPoints).toHaveCount(30);
   await expect(collections).toContainText('+101.3% vs the previous 30 days');
   await period.selectOption('months2');
   await expect(subtitle).toHaveText('01 Nov 2026 – 06 Dec 2026');
-  await expect(lines.first().locator('circle')).toHaveCount(6);
+  await expect(salesPoints).toHaveCount(36);
+  await expect(collectionPoints).toHaveCount(36);
 
   await period.selectOption('custom');
   await expect(page.getByLabel('From', { exact: true })).toBeVisible();
@@ -492,7 +499,7 @@ test('overview period controls show role-specific charts and comparison periods'
   await expect(period.locator('option')).toContainText(['Last 6 months', 'Last 12 months']);
   await period.selectOption('months6');
   await expect(monthlyBars).toHaveCount(6);
-  await expect(lines).toHaveCount(0);
+  await expect(lineChart).toHaveCount(0);
   await period.selectOption('year');
   await expect(monthlyBars).toHaveCount(12);
   await expect(collections).toContainText('No collections in the previous 12 months');
@@ -505,6 +512,8 @@ test('owner mobile navigation and responsive tables, with no page errors', async
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/owner/overview');
   await expect(page.getByRole('heading', { name: 'Owner Overview' })).toBeVisible();
+  await expect(page.locator('.overview-line-chart')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.getByRole('button', { name: 'Open navigation' }).click();
   await expect(roles(page).getByRole('link', { name: 'Daily Sales Desk' })).toBeVisible();
   await nav(page).getByRole('link', { name: 'Returns & Suppliers' }).click();

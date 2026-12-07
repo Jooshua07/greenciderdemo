@@ -208,6 +208,8 @@ td:has(> .row-action) { width: 50px; }
 .two-col { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 13px; }
 .overview-grid .followups { grid-template-columns: 1fr; }
+.overview-grid > .panel:has(.overview-line-chart), .overview-grid:has(.overview-line-chart) > .panel:last-child { grid-column: 1 / -1; }
+.overview-grid:has(.overview-line-chart) .followups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
 .chart-wrap { padding: 0 16px 16px; }
 .legend { display: flex; gap: 15px; flex-wrap: wrap; margin: 4px 0 9px; color: var(--muted); font-size: 12px; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; background: #276448; }
@@ -223,16 +225,22 @@ td:has(> .row-action) { width: 50px; }
 .bar-pair i { display: block; width: 26%; max-width: 22px; background: #276448; border-radius: 3px 3px 0 0; }
 .bar-pair i:nth-child(2) { background: #92b976; }
 .bar-group > span { padding-block: 4px; white-space: nowrap; }
-.line-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); gap: 10px; padding: 0 16px 16px; }
-.line-figure { margin: 0; min-width: 0; padding: 7px 8px 0; border: 1px solid #e7eee7; border-radius: 8px; }
-.line-figure figcaption { display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: 12px; }
-.line-figure svg { display: block; width: 100%; overflow: visible; }
-.line-figure text { fill: #5a6d60; font-size: 11px; }
-.line-key { width: 8px; height: 8px; border-radius: 50%; background: var(--series-colour); }
+.overview-line-chart { margin: 0; padding: 0 16px 14px; }
+.overview-line-chart figcaption { margin: 0 0 8px; font-weight: 650; }
+.overview-line-chart figcaption > span { display: inline-flex; align-items: center; gap: 6px; }
+.line-scroll { overflow-x: auto; padding-right: 4px; }
+.line-plot { display: grid; grid-template-columns: 46px minmax(0, 1fr); min-width: var(--plot-min-width); }
+.line-plot > svg { display: block; width: 100%; overflow: visible; }
+.line-plot text, .line-scale { fill: #5a6d60; color: #5a6d60; font-size: 11px; }
+.line-scale { position: relative; }
+.line-scale span { position: absolute; right: 7px; transform: translateY(-50%); }
+.line-key { width: 17px; border-top: 2px solid var(--series-colour); }
+.line-key.line-collections { border-top-style: dashed; }
 .line-sales { --series-colour: #276448; }
 .line-collections { --series-colour: #638847; }
 .line-grid { stroke: #e2eae1; vector-effect: non-scaling-stroke; }
 .line-series { fill: none; stroke: var(--series-colour); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.line-series.line-collections { stroke-dasharray: 5 4; }
 .line-point { fill: var(--series-colour); stroke: white; stroke-width: 1; }
 .followups { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 14px; padding: 0 16px 12px; }
 .followup { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; border-top: 1px solid #edf1ec; padding: 8px 0; }

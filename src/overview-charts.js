@@ -14,17 +14,9 @@ function chartPeriods(data, mode) {
     }
     return periods;
   }
-  const days = daysBetween(from, to) + 1;
-  const count = mode === 'line' ? Math.min(days, days > 31 ? 6 : 3) : days;
-  return Array.from({ length: count }, (_, index) => {
-    const start = shiftDays(from, Math.floor(index * days / count));
-    const end = shiftDays(from, Math.floor((index + 1) * days / count) - 1);
-    let label = shortDate(start);
-    if (mode === 'line' && count === 3 && start !== end) {
-      const sameMonth = start.slice(0, 7) === end.slice(0, 7);
-      label = (sameMonth ? label.slice(0, 2) : label) + '–' + shortDate(end);
-    }
-    return { from: start, to: end, label };
+  return Array.from({ length: daysBetween(from, to) + 1 }, (_, index) => {
+    const date = shiftDays(from, index);
+    return { from: date, to: date, label: shortDate(date) };
   });
 }
 
@@ -39,31 +31,48 @@ export function barChart(rows, grouping, style = '') {
     }).join('')}</div></div>`;
 }
 
-function lineChart(rows, key, title, colour, maximum) {
+function lineChart(rows, maximum) {
   const fontAmount = new Intl.NumberFormat('en-ZM', { notation: 'compact', maximumFractionDigits: 1 });
-  const left = 47;
-  const right = 292;
-  const top = 13;
-  const bottom = 128;
+  const top = 14;
+  const bottom = 212;
+  const height = 240;
+  const ticks = [1, 0.5, 0].map(fraction => ({
+    y: bottom - fraction * (bottom - top),
+    label: 'K' + fontAmount.format(maximum * fraction / 100)
+  }));
+  const series = [
+    { key: 'value', label: 'Recorded sales', colour: 'line-sales' },
+    { key: 'collections', label: 'Actual collections', colour: 'line-collections' }
+  ];
+  const y = amount => bottom - amount * (bottom - top) / maximum;
   const points = rows.map((row, index) => ({
     ...row,
-    x: rows.length > 1 ? left + index * (right - left) / (rows.length - 1) : (left + right) / 2,
-    y: bottom - row[key] * (bottom - top) / maximum
+    x: rows.length > 1 ? 4 + index * 92 / (rows.length - 1) : 50
   }));
-  const description = rows.map(row => row.interval + ' ' + money(row[key])).join(', ');
-  return `<figure class="line-figure">
-    <figcaption><span class="line-key ${colour}"></span>${title}</figcaption>
-    <svg viewBox="0 0 328 155" role="img" aria-label="${title} by interval. ${description}">
-      ${[0, 0.5, 1].map(fraction => {
-        const y = bottom - fraction * (bottom - top);
-        return `<line class="line-grid" x1="${left}" y1="${y}" x2="${right}" y2="${y}"/>
-          <text x="${left - 6}" y="${y + 3}" text-anchor="end">K${fontAmount.format(maximum * fraction / 100)}</text>`;
-      }).join('')}
-      <polyline class="line-series ${colour}" points="${points.map(point => point.x + ',' + point.y).join(' ')}"/>
-      ${points.map(point => `<circle class="line-point ${colour}" cx="${point.x}" cy="${point.y}" r="3.5">
-        <title>${point.interval} · ${money(point[key])}</title></circle>
-        <text x="${point.x}" y="146" text-anchor="middle">${point.label}</text>`).join('')}
-    </svg></figure>`;
+  const labelStep = rows.length <= 7 ? 1 : Math.ceil(rows.length / 8);
+  const labels = points.filter((_, index) => index === points.length - 1 ||
+    (index % labelStep === 0 && index <= points.length - 1 - labelStep));
+  const minWidth = rows.length <= 7 ? 0 : rows.length > 31 ? 760 : 510;
+  return `<figure class="overview-line-chart">
+    <figcaption class="legend">${series.map(({ label, colour }) => `<span><span class="line-key ${colour}"></span>${label}</span>`).join('')}</figcaption>
+    <div class="line-scroll" tabindex="0" aria-label="Daily sales and collections chart">
+      <div class="line-plot" style="--plot-min-width:${minWidth}px">
+        <div class="line-scale" aria-hidden="true">${ticks.map(tick => `<span style="top:${tick.y}px">${tick.label}</span>`).join('')}</div>
+        <svg height="${height}" role="img" aria-label="Daily recorded sales and actual collections, in Zambian kwacha">
+          ${ticks.map(tick => `<line class="line-grid" x1="0%" y1="${tick.y}" x2="100%" y2="${tick.y}"/>`).join('')}
+          <svg width="100%" height="${height}" viewBox="0 0 100 ${height}" preserveAspectRatio="none" aria-hidden="true">
+            ${series.map(({ key, colour }) => `<polyline class="line-series ${colour}" points="${points.map(point => point.x + ',' + y(point[key])).join(' ')}"/>`).join('')}
+          </svg>
+          ${series.map(({ key, colour }) => `<g class="line-dots ${colour}">
+            ${points.map(point => `<circle class="line-point" cx="${point.x}%" cy="${y(point[key])}" r="3.5">
+              <title>${point.interval} · Recorded sales ${money(point.value)} · Actual collections ${money(point.collections)}</title>
+            </circle>`).join('')}
+          </g>`).join('')}
+          ${labels.map(point => `<text x="${point.x}%" y="232" text-anchor="middle">${point.label}</text>`).join('')}
+        </svg>
+      </div>
+    </div>
+  </figure>`;
 }
 
 export function overviewChart(state, data) {
@@ -80,8 +89,5 @@ export function overviewChart(state, data) {
   const peak = Math.max(100, ...rows.flatMap(row => [row.value, row.collections]));
   const step = Math.max(100, 10 ** Math.floor(Math.log10(peak)));
   const maximum = Math.ceil(peak / step) * step;
-  return `<div class="line-charts">
-    ${lineChart(rows, 'value', 'Recorded sales', 'line-sales', maximum)}
-    ${lineChart(rows, 'collections', 'Actual collections', 'line-collections', maximum)}
-  </div>`;
+  return lineChart(rows, maximum);
 }
