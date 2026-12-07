@@ -208,8 +208,6 @@ td:has(> .row-action) { width: 50px; }
 .two-col { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px; }
 .overview-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; gap: 13px; }
 .overview-grid .followups { grid-template-columns: 1fr; }
-.overview-grid > .panel:has(.overview-line-chart), .overview-grid:has(.overview-line-chart) > .panel:last-child { grid-column: 1 / -1; }
-.overview-grid:has(.overview-line-chart) .followups { grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); }
 .chart-wrap { padding: 0 16px 16px; }
 .legend { display: flex; gap: 15px; flex-wrap: wrap; margin: 4px 0 9px; color: var(--muted); font-size: 12px; }
 .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; background: #276448; }

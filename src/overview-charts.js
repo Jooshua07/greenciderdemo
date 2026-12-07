@@ -52,7 +52,7 @@ function lineChart(rows, maximum) {
   const labelStep = rows.length <= 7 ? 1 : Math.ceil(rows.length / 8);
   const labels = points.filter((_, index) => index === points.length - 1 ||
     (index % labelStep === 0 && index <= points.length - 1 - labelStep));
-  const minWidth = rows.length <= 7 ? 0 : rows.length > 31 ? 760 : 510;
+  const minWidth = rows.length <= 7 ? 0 : 510;
   return `<figure class="overview-line-chart">
     <figcaption class="legend">${series.map(({ label, colour }) => `<span><span class="line-key ${colour}"></span>${label}</span>`).join('')}</figcaption>
     <div class="line-scroll" tabindex="0" aria-label="Daily sales and collections chart">
