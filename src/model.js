@@ -1,6 +1,6 @@
 export const DEMO_DATE = '2026-12-06';
 export const METHODS = ['Cash', 'Airtel Money', 'Other mobile money', 'Bank / other', 'Unknown'];
-export const CUSTOMER = ['Pending', 'Repair', 'Replaced', 'Refunded', 'Ready for collection', 'Collected', 'Not applicable'];
+export const CUSTOMER = ['Pending', 'Repair', 'Replaced', 'Exchanged', 'Ready for collection', 'Collected', 'Not applicable'];
 export const sum = (items, value) => items.reduce((total, item) => total + value(item), 0);
 export const money = value => 'K' + new Intl.NumberFormat('en-ZM', {
   minimumFractionDigits: value % 100 ? 2 : 0, maximumFractionDigits: 2
@@ -97,7 +97,7 @@ export function stockAt(state, productId, shopId, cutoff = state.settings.date) 
   const movements = state.movements.filter(row => row.productId === productId && row.shopId === shopId && row.date <= cutoff);
   const available = opening.available + sum(movements, item => item.available);
   const damaged = opening.damaged + sum(movements, item => item.damaged);
-  return { available, damaged, reserved: opening.reserved, physical: available + damaged + opening.reserved };
+  return { available, damaged, physical: available + damaged };
 }
 export function verifyStockLedger(state, productId, shopId) {
   const opening = state.openings.find(row => row.productId === productId && row.shopId === shopId);

@@ -21,7 +21,7 @@ export function laybyPage(ctx) {
     statGrid([stat('Active accounts', String(open.length), overdue.length + ' overdue', 'users'),
       stat('Principal outstanding', money(principal), 'Open lay-by principal', 'wallet', 'lime'),
       stat('Penalty outstanding', money(penalty), 'Overdue charges after payments', 'time', 'amber'),
-      stat('Ordinary sales outstanding', money(ordinary), owed.length + ' unpaid or part-paid', 'sales', 'blue')]) +
+      ...(role === 'owner' ? [stat('Ordinary sales outstanding', money(ordinary), owed.length + ' unpaid or part-paid', 'sales', 'blue')] : [])]) +
     notice(assumption) + section('Lay-by register', 'Lay-by collections are reported separately from ordinary sales.',
       `<div class="filters compact">${input('search', 'Search lay-by', { value: filters.search, attrs: 'data-filter', placeholder: 'Customer, item or reference' })}
       ${select('shop', 'Shop', [opt('', 'All shops'), ...options(state.shops)], filters.shop, 'data-filter')}

@@ -1,6 +1,7 @@
-import { CUSTOMER, dateValue, daysBetween, find, itemStatus, newId, quantity, receivedFor, requireThat, sentFor, sum } from './model.js';
+import { CUSTOMER, cents, dateValue, daysBetween, find, itemStatus, money, newId, quantity, receivedFor, requireThat, sentFor, sum } from './model.js';
 import { action, chip, dateCell, esc, formGrid, heading, input, labelName, modal, nameRequired, notice, opt, options,
   printDocument, section, select, stat, statGrid, sub, table, textCell, textarea } from './ui.js';
+import { bindSupplierField, selectedSupplier, supplierField } from './supplier-picker.js';
 
 const SOURCES = ['Customer', 'Shop', 'Warehouse'];
 const ITEM = ['At warehouse', 'Awaiting dispatch', 'With supplier', 'Partially returned', 'Returned', 'Closed'];
@@ -56,7 +57,7 @@ function returnEditor(ctx, original) {
     select('source', 'Source', SOURCES, original?.source || 'Customer'),
     select('shopId', 'Source shop (optional)', [opt('', 'Unspecified'), ...options(state.shops)], original?.shopId),
     input('date', 'Received at warehouse', { type: 'date', value: original?.date || state.settings.date, attrs: 'required' }),
-    select('supplierId', 'Supplier', [opt('', 'Unassigned'), ...options(state.suppliers)], original?.supplierId),
+    supplierField(),
     input('invoice', 'Invoice reference (optional)', { value: original?.invoice }),
     input('contact', 'Customer contact (optional)', { value: original?.contact }),
     input('saleDate', 'Original sale date (optional)', { type: 'date', value: original?.saleDate }),
@@ -65,6 +66,7 @@ function returnEditor(ctx, original) {
   ]), async data => {
     const item = nameRequired(data.item, 'Item description');
     const problem = nameRequired(data.problem, 'Reported fault');
+    const supplierId = selectedSupplier(data);
     const qty = quantity(data.qty);
     const date = dateValue(data.date);
     requireThat(date <= state.settings.date, 'Received date cannot be after the business date.');
@@ -75,10 +77,11 @@ function returnEditor(ctx, original) {
       const current = original && find(draft.returnCases, id);
       requireThat(!current?.closedDate, 'The item journey is closed.');
       if (current && sentFor(draft, id)) {
-        requireThat(qty >= sentFor(draft, id) && data.supplierId === current.supplierId && date === current.date,
+        requireThat(qty >= sentFor(draft, id) && supplierId === current.supplierId && date === current.date,
           'Keep the supplier and received date after dispatch, and quantity at least as large as the sent quantity.');
       }
-      const values = { ...data, item, problem, qty, date };
+      const { supplierQuery, ...fields } = data;
+      const values = { ...fields, item, problem, qty, date, supplierId };
       if (current) {
         if (current.source !== 'Customer' && data.source === 'Customer') current.customerStatus = 'Pending';
         if (data.source !== 'Customer') current.customerStatus = 'Not applicable';
@@ -89,7 +92,7 @@ function returnEditor(ctx, original) {
       }
     }, { title: original ? 'Return updated' : 'Stock return logged', detail: item, page: 'returns' });
     if (original) { returnDetail(ctx, id); return false; }
-  }, original ? 'Save changes' : 'Record return');
+  }, original ? 'Save changes' : 'Record return', form => bindSupplierField(form, ctx, original?.supplierId));
 }
 function event(state, caseId, date, title, note) {
   state.returnEvents.push({ id: newId('EVT'), caseId, date, title, note });
@@ -111,6 +114,7 @@ function returnDetail(ctx, id) {
   modal(row.item, `<div class="detail-meta"><span>${esc(row.id)} · ${esc(row.source)} · Qty ${row.qty}</span>${chip(row.customerStatus)}${chip(itemStatus(state, row))}</div>
     <p><b>Reported fault</b> ${esc(row.problem)}</p>
     <p>Supplier ${esc(labelName(state.suppliers, row.supplierId))} · Invoice ${textCell(row.invoice)}${role === 'admin' ? ' · Contact ' + textCell(row.contact) : ''}</p>
+    ${row.customerStatus === 'Exchanged' ? `<p><b>Exchange item</b> ${esc(row.exchangeItem)}${row.exchangeTopUp != null ? ' · Agreed top-up ' + money(row.exchangeTopUp) : ''}</p>` : ''}
     ${row.saleDate || row.replacedDate ? `<p>Original sale ${dateCell(row.saleDate)} · Replacement ${dateCell(row.replacedDate)}</p>` : ''}
     ${row.notes ? notice(row.notes) : ''}
     ${role === 'admin' ? `<div class="actions detail-actions">${!row.closedDate ? action('Edit case', () => returnEditor(ctx, row)) : ''}
@@ -137,38 +141,64 @@ function closeJourney(ctx, row) {
   }, 'Close item journey');
 }
 function customerUpdate(ctx, row) {
+  const exchangeFields = formGrid([
+    input('exchangeItem', 'Item received in exchange', { value: row.exchangeItem }),
+    input('exchangeTopUp', 'Agreed top-up (K, optional)', { value: row.exchangeTopUp == null ? '' : String(row.exchangeTopUp / 100), attrs: 'inputmode="decimal"' })
+  ]);
   modal('Update customer outcome', formGrid([
     select('status', 'Customer status', CUSTOMER.filter(value => value !== 'Not applicable'), row.customerStatus),
     input('date', 'Event date', { type: 'date', value: ctx.state.settings.date, attrs: 'required' }), textarea('note', 'Notes')
-  ]), async data => {
+  ]) + `<fieldset class="exchange-fields" hidden disabled>${exchangeFields}</fieldset>`, async data => {
     const date = dateValue(data.date);
+    const exchange = data.status === 'Exchanged';
+    const exchangeItem = exchange ? nameRequired(data.exchangeItem, 'Item received in exchange') : '';
+    const exchangeTopUp = exchange && data.exchangeTopUp?.trim() ? cents(data.exchangeTopUp, true) : null;
     await ctx.commit(draft => {
       const current = find(draft.returnCases, row.id);
       requireThat(current.source === 'Customer' && date >= current.date && date <= draft.settings.date &&
         draft.returnEvents.filter(entry => entry.caseId === row.id && entry.title.startsWith('Customer status')).every(entry => entry.date <= date),
         'Enter a date within the case timeline, on or after the last customer update.');
+      requireThat(CUSTOMER.includes(data.status) && data.status !== 'Not applicable', 'Choose a customer outcome.');
       current.customerStatus = data.status;
       if (data.status === 'Replaced') current.replacedDate = date;
-      event(draft, row.id, date, 'Customer status: ' + data.status, data.note.trim());
+      if (exchange) Object.assign(current, { exchangeItem, exchangeTopUp });
+      const detail = [exchangeItem && 'Item received: ' + exchangeItem,
+        exchangeTopUp != null && 'Agreed top-up: ' + money(exchangeTopUp), data.note.trim()].filter(Boolean).join(' · ');
+      event(draft, row.id, date, 'Customer status: ' + data.status, detail);
     }, { title: 'Customer outcome updated', detail: row.item, page: 'returns' });
     returnDetail(ctx, row.id);
     return false;
-  }, 'Save outcome');
+  }, 'Save outcome', form => {
+    const fields = form.querySelector('.exchange-fields');
+    const update = () => {
+      const exchange = form.elements.status.value === 'Exchanged';
+      fields.hidden = fields.disabled = !exchange;
+      form.elements.exchangeItem.required = exchange;
+    };
+    form.elements.status.onchange = update;
+    update();
+  });
 }
 export function suppliersPage(ctx) {
   const { state, filters } = ctx;
   const suppliers = state.suppliers.filter(row => !filters.supplier || row.id === filters.supplier);
   return heading('Suppliers', 'Prepare stock handovers and record goods returned by suppliers.',
     action('Add supplier', () => supplierEditor(ctx), '') + action('Create dispatch', () => dispatchEditor(ctx), 'primary', 'plus')) +
-    section('Supplier directory', 'Select a supplier to filter the dispatch register.',
-      `<div class="filters compact">${select('supplier', 'Supplier', [opt('', 'All suppliers'), ...options(state.suppliers)], filters.supplier, 'data-filter')}</div>` +
+    batchesSection(ctx, filters.supplier, null,
+      `<div class="filters compact">${select('supplier', 'Supplier', [opt('', 'All suppliers'), ...options(state.suppliers)], filters.supplier, 'data-filter')}</div>`) +
+    section('Supplier directory', '',
       table(['Supplier', 'Return cases', 'Dispatches', 'Outstanding units', ''], suppliers.map(supplier => {
         const batches = state.dispatches.filter(row => row.supplierId === supplier.id);
         return [esc(supplier.name), state.returnCases.filter(row => row.supplierId === supplier.id).length, batches.length,
           sum(batches.flatMap(row => row.lines), line => line.qty - receivedFor(state, line)), action('Edit', () => supplierEditor(ctx, supplier), 'small')];
-      }))) + batchesSection(ctx, filters.supplier);
+      })));
 }
 export function supplierEditor(ctx, original) {
+  if (!original) {
+    modal('Add supplier', supplierField(), data => { selectedSupplier(data, true); }, 'Done',
+      form => bindSupplierField(form, ctx));
+    return;
+  }
   modal(original ? 'Edit supplier' : 'Add supplier', formGrid([input('name', 'Supplier name', { value: original?.name, attrs: 'required' })]), async data => {
     const name = nameRequired(data.name, 'Supplier name');
     await ctx.commit(draft => {
@@ -183,14 +213,16 @@ function dispatchEditor(ctx, original) {
   const supplierId = original?.supplierId || ctx.filters.supplier || state.suppliers.find(supplier =>
     state.returnCases.some(row => !row.closedDate && row.supplierId === supplier.id && row.qty > sentFor(state, row.id)))?.id;
   modal('Create supplier dispatch', formGrid([
-    select('supplierId', 'Supplier', options(state.suppliers), supplierId, 'required'),
+    supplierField(),
     input('date', 'Dispatch date', { type: 'date', value: state.settings.date, attrs: 'required' }),
     textarea('note', 'Handover note (optional)')
   ]) + '<div class="dispatch-options"></div>', async data => {
     const date = dateValue(data.date);
     const batchId = newId('DSP');
+    const selectedId = selectedSupplier(data, true);
     await ctx.commit(draft => {
-      const supplier = find(draft.suppliers, data.supplierId);
+      const supplier = find(draft.suppliers, selectedId);
+      requireThat(supplier, 'Select a supplier.');
       const lines = draft.returnCases.filter(row => data['select-' + row.id] === 'on').map(row => {
         const qty = quantity(data['qty-' + row.id]);
         requireThat(!row.closedDate && row.supplierId === supplier.id && qty <= row.qty - sentFor(draft, row.id), 'A dispatch line exceeds the eligible unsent quantity.');
@@ -204,24 +236,24 @@ function dispatchEditor(ctx, original) {
     return false;
   }, 'Create dispatch', form => {
     function update() {
-      const eligible = state.returnCases.filter(row => !row.closedDate && row.supplierId === form.elements.supplierId.value && row.qty > sentFor(state, row.id));
+      const current = ctx.state;
+      const eligible = current.returnCases.filter(row => !row.closedDate && row.supplierId === form.elements.supplierId.value && row.qty > sentFor(current, row.id));
       form.querySelector('.dispatch-options').innerHTML = '<h3>Select cases and quantities</h3>' + table(['Select case', 'Available to send', 'Dispatch quantity'],
         eligible.map(row => {
-          const available = row.qty - sentFor(state, row.id);
+          const available = row.qty - sentFor(current, row.id);
           return [`<label class="check"><input type="checkbox" name="select-${esc(row.id)}" ${row.id === original?.id ? 'checked' : ''}>
             <span>${esc(row.item)}${sub(row.id + ' · ' + row.problem)}</span></label>`,
           String(available), `<input aria-label="Quantity for ${esc(row.id)}" type="number" name="qty-${esc(row.id)}" value="${available}" min="1" max="${available}" step="1">`];
         }), 'No eligible unsent cases for this supplier.');
     }
-    form.elements.supplierId.onchange = update;
-    update();
+    bindSupplierField(form, ctx, supplierId, update);
   });
 }
-function batchesSection(ctx, filter, caseIds) {
+function batchesSection(ctx, filter, caseIds, controls = '') {
   const { state } = ctx;
   const batches = state.dispatches.filter(batch => (!filter || batch.supplierId === filter) && (!caseIds || batch.lines.some(line => caseIds.has(line.caseId)))).sort((a,b) => b.date.localeCompare(a.date));
   return section('Supplier dispatches', 'Open a dispatch to review quantities or reprint its handover snapshot.',
-    table(['Reference', 'Supplier', 'Dispatched', 'Units sent', 'Received', 'Outstanding', ''], batches.map(batch => {
+    controls + table(['Reference', 'Supplier', 'Dispatched', 'Units sent', 'Received', 'Outstanding', ''], batches.map(batch => {
       const lines = caseIds ? batch.lines.filter(line => caseIds.has(line.caseId)) : batch.lines;
       const units = sum(lines, line => line.qty);
       const received = sum(lines, line => receivedFor(state, line));

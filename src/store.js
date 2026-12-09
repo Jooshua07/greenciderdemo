@@ -8,14 +8,23 @@ const schema = {
   suppliers: 'name', sales: 'item qty date shopId attendantId unitPrice', payments: 'date amount method',
   laybys: 'customer contact shopId item price start dueDate adjustments', returnCases: 'item qty source date problem customerStatus',
   dispatches: 'supplierId supplier date lines', receipts: 'lineId date qty', compliance: 'title body expiry issue history',
-  openings: 'productId shopId date verified available damaged reserved',
+  openings: 'productId shopId date verified available damaged',
   movements: 'productId shopId date type available damaged reason',
   returnEvents: 'caseId date title', importHistory: 'date type count skipped', activity: 'date title detail page'
 };
-const numeric = new Set('qty price unitPrice amount available damaged reserved threshold count skipped'.split(' '));
+const numeric = new Set('qty price unitPrice amount available damaged threshold count skipped'.split(' '));
 const dates = new Set(['date', 'start', 'dueDate', 'issue', 'expiry']);
 function migrate(state) {
   requireThat(state?.version === 1, 'This backup uses an unsupported schema version.');
+  if (Array.isArray(state.openings)) {
+    for (const opening of state.openings) {
+      if (!opening || !Object.hasOwn(opening, 'reserved')) continue;
+      requireThat(Number.isSafeInteger(opening.reserved) && opening.reserved >= 0 &&
+        Number.isSafeInteger(opening.available) && opening.available >= 0, 'Invalid legacy opening count.');
+      opening.available += opening.reserved;
+      delete opening.reserved;
+    }
+  }
   return state;
 }
 function validate(state) {
@@ -58,7 +67,10 @@ function validate(state) {
   requireThat(state.receipts.every(row => lineIds.has(row.lineId) && row.qty > 0) && lines.every(line =>
     state.receipts.filter(row => row.lineId === line.id).reduce((total, row) => total + row.qty, 0) <= line.qty), 'Invalid supplier receipts.');
   requireThat(state.returnCases.every(row => row.qty > 0 && optional('shops', row.shopId) && optional('suppliers', row.supplierId) &&
-    CUSTOMER.includes(row.customerStatus) && lines.filter(line => line.caseId === row.id).reduce((total, line) => total + line.qty, 0) <= row.qty &&
+    (CUSTOMER.includes(row.customerStatus) || row.customerStatus === 'Refunded') &&
+    (row.exchangeItem == null || typeof row.exchangeItem === 'string') &&
+    (row.exchangeTopUp == null || Number.isSafeInteger(row.exchangeTopUp) && row.exchangeTopUp >= 0) &&
+    lines.filter(line => line.caseId === row.id).reduce((total, line) => total + line.qty, 0) <= row.qty &&
     validDate(row.saleDate) && validDate(row.replacedDate) && validDate(row.closedDate)) &&
     state.returnEvents.every(row => has('returnCases', row.caseId)), 'Invalid return cases or events.');
   requireThat(state.compliance.every(row => optional('shops', row.shopId) && row.issue <= row.expiry &&
@@ -66,7 +78,7 @@ function validate(state) {
     row.history.every(entry => entry && dateValue(entry.issue) && dateValue(entry.expiry) && dateValue(entry.date))), 'Invalid compliance records.');
   requireThat([...state.openings, ...state.movements].every(row => has('products', row.productId) && has('shops', row.shopId)) &&
     new Set(state.openings.map(row => row.productId + '/' + row.shopId)).size === state.openings.length &&
-    state.openings.every(row => [row.available, row.damaged, row.reserved].every(value => value >= 0)), 'Invalid stock records.');
+    state.openings.every(row => row.available >= 0 && row.damaged >= 0), 'Invalid stock records.');
   return state;
 }
 function read() {

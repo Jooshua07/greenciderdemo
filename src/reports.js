@@ -5,6 +5,7 @@ import { action, amountCell, chip, dateCell, esc, heading, icon, input, labelNam
 import { inventoryRows } from './operations.js';
 import { saleDetail } from './sales.js';
 import { barChart, overviewChart } from './overview-charts.js';
+import { buildReport, renderReportTable, reports } from './report-catalogue.js';
 
 const monthWindows = { months2: 2, months6: 6, year: 12 };
 const overviewPresets = [
@@ -57,16 +58,20 @@ function previousPeriod(preset, from, to) {
   const range = daysBetween(from, to) + 1;
   return { from: shiftDays(from, -range), to: shiftDays(from, -1) };
 }
-export function periodControls(ctx) {
+export function periodControls(ctx, leading = '') {
   const { filters, state } = ctx;
   const overview = ctx.page === 'overview';
+  const perReport = ctx.page === 'reports' || (ctx.page === 'performance' && ctx.role === 'owner');
   const presets = overview ?
     [...overviewPresets, ...(ctx.role === 'owner' ? ownerPresets : []), opt('custom', 'Custom')] :
+    perReport ? [opt('month', 'Month to date'), opt('week', 'Last 7 days'), opt('fortnight', 'Last 2 weeks'), opt('days30', 'Last 30 days'),
+      opt('last-month', 'Previous month'), opt('months2', 'Last 2 months'), ...(ctx.role === 'owner' ? ownerPresets : []), opt('custom', 'Custom dates')] :
     [opt('custom', 'Custom range'), opt('week', 'Last 7 days'), opt('month', 'Month to date'),
       opt('last-month', 'Previous month'), opt('days30', 'Last 30 days')];
-  const datesVisible = !overview || filters.preset === 'custom';
-  const dateAttrs = overview ? `data-filter max="${state.settings.date}"` : 'data-filter';
+  const datesVisible = !(overview || perReport) || filters.preset === 'custom';
+  const dateAttrs = overview || perReport ? `data-filter max="${state.settings.date}"` : 'data-filter';
   return `<div class="filters period compact">
+    ${leading}
     ${select('preset', 'Period', presets, filters.preset || 'month', 'data-preset')}
     ${datesVisible ? input('from', 'From', { type: 'date', value: filters.from, attrs: dateAttrs }) +
       input('to', 'To', { type: 'date', value: filters.to, attrs: dateAttrs }) : ''}
@@ -163,9 +168,9 @@ function performanceTables(ctx, data, printable = false) {
     (!printable ? `<div class="filters compact">${select('dimension', 'Group by', [opt('shop', 'Shop'), opt('attendant', 'Attendant'), opt('month', 'Month')], groupMode, 'data-filter')}</div>` : '') +
     table([byMonth ? 'Month' : byAttendant ? 'Attendant' : 'Shop', ...(byMonth ? [] : ['Type']), 'Sales', 'Recorded value', 'Collections',
       'Balance on period sales', 'Sales change', 'Collections change', ...(!printable ? [''] : [])], groups)) +
-    section('Collections by method', 'Ordinary sale payments by payment date.',
+    (ctx.role === 'owner' ? section('Collections by method', 'Ordinary sale payments by payment date.',
       table(['Payment method', 'Payments', 'Collections'], [...methods].map(([method, payments]) =>
-        [esc(method), payments.length, amountCell(sum(payments, row => row.amount))]), 'No collections in this period.'));
+        [esc(method), payments.length, amountCell(sum(payments, row => row.amount))]), 'No collections in this period.')) : '');
 }
 function drilldown(ctx, title, metrics, from, to) {
   ctx.showDetail(title + ' records', `<p>${esc(rangeLabel(from, to))} · Balance on sale rows at period end</p>
@@ -222,9 +227,10 @@ export function performancePage(ctx) {
   const { state, filters } = ctx;
   const data = reportData(state, filters);
   const monthly = filters.trend ? filters.trend === 'monthly' : daysBetween(data.from, data.to) > 62;
+  const error = reportDateError(ctx, data);
   return heading('Sales Performance', 'Compare trading activity and actual receipts by period, shop and attendant.',
-    action('Export sales', () => ctx.exportSales(filters, data.records), '', 'download')) +
-    periodControls(ctx) + (data.from > data.to ? notice('Select an end date on or after the start date.') :
+    error ? '' : action('Export sales', () => ctx.exportSales(filters, data.records), '', 'download')) +
+    periodControls(ctx) + (error ? notice(error) :
     mainStats(ctx, data) + section('Sales and collection trends',
       rangeLabel(data.from, data.to) + ' · Compared with ' + rangeLabel(data.priorFrom, data.priorTo),
       trend(state, data, monthly),
@@ -235,29 +241,35 @@ export function performancePage(ctx) {
         ['Actual collections', amountCell(data.metrics.collections), amountCell(data.prior.collections), esc(compare(data.metrics.collections, data.prior.collections))]
       ])) + performanceTables(ctx, data));
 }
+function reportDateError(ctx, data) {
+  if (data.preset === 'custom' && (!ctx.filters.from || !ctx.filters.to)) return 'Choose a start date and an end date.';
+  if (data.from > data.to) return 'Select an end date on or after the start date.';
+  if (data.to > ctx.state.settings.date) return 'Select dates on or before the business date.';
+  if (ctx.role === 'admin' && ctx.page === 'reports' && data.preset === 'custom' && data.to >= monthShift(data.from, 2)) return 'Choose a range of two months or less.';
+  return '';
+}
+
+function printSelectedReport(report) {
+  const returning = report.key === 'returns';
+  const sections = returning ? report.sections.slice(0, 3).map(([title, cols, rows]) => [title, cols, title === 'Open cases' ? rows.slice(0, 6) : rows]) : report.sections;
+  printDocument(`<article class="paper"><p class="paper-company">GREEN CIDER INVESTMENTS</p><h1>${esc(report.title)}</h1>
+    <p>${esc(rangeLabel(report.from, report.to) + ' · ' + report.shop)}</p><p>${esc(report.note)}</p>
+    ${sections.map(group => section(group[0], '', renderReportTable(group))).join('')}
+    ${returning && report.sections[2][2].length > 6 ? '<p>The six oldest open cases are shown. The full list is available in Excel.</p>' : ''}</article>`);
+}
+
 export function reportsPage(ctx) {
   const { state, role, filters } = ctx;
+  const owner = role === 'owner';
   const data = reportData(state, filters);
-  const valid = data.from <= data.to;
-  const stats = mainStats(ctx, data);
-  const details = performanceTables(ctx, data);
-  const ops = followups(ctx, data);
-  const outlet = data.shop ? labelName(state.shops, data.shop) : 'All shops';
-  const summary = section('Period report', rangeLabel(data.from, data.to) + ' · ' + outlet,
-    table(['Measure', 'Value', 'Basis'], [
-      ['Recorded sales', amountCell(data.metrics.value), 'Ordinary sales booked during the period'],
-      ['Actual collections', amountCell(data.metrics.collections), 'Ordinary sale payments received during the period'],
-      ['Paid against period sales', amountCell(data.metrics.against), 'Payments through period end on sales booked in this period'],
-      ['Outstanding on period sales', amountCell(data.metrics.outstanding), 'Sale value less payments against these sales at period end'],
-      ['Ordinary sales outstanding', amountCell(data.outstanding), 'All ordinary sales through period end'],
-      ['Lay-by collections', amountCell(sum(data.layPayments, row => row.amount)), 'Instalments received during the period']
-    ]));
-  return heading('Reports', 'Preview an operations report and export the underlying records.', valid ?
+  const error = reportDateError(ctx, data);
+  const report = error ? null : buildReport(state, data, filters.report, owner);
+  const choices = Object.entries(reports).filter(([key]) => owner || key !== 'methods').map(([key, label]) => opt(key, label));
+  return heading('Reports', 'Choose a report to preview, print or download.', report ?
     (role === 'admin' ? action('Import Excel', () => ctx.openImport('sales'), '', 'upload') : '') +
-    action('Print report', () => printDocument(`<article class="paper"><p class="paper-company">GREEN CIDER INVESTMENTS</p><h1>Operations report</h1>
-       ${summary}${performanceTables(ctx, data, true)}<p>Operational snapshots in the Excel export use the current demo date.</p></article>`), '', 'print') +
-    action('Export Excel', () => ctx.exportReport(data), 'primary', 'download') : '') +
-    periodControls(ctx) + (valid ? stats + summary + details + ops +
-      notice('Scheduled weekly or monthly delivery is a proposal. Print and download are available on demand.') :
-      notice('Select an end date on or after the start date.'));
+    action('Print report', () => printSelectedReport(report), '', 'print') +
+    action('Export Excel', () => ctx.exportReport(report), 'primary', 'download') : '') +
+    periodControls(ctx, select('report', 'Report', choices, filters.report || 'sales', 'data-filter')) +
+    (error ? notice(error) : section(report.title, rangeLabel(report.from, report.to) + ' · ' + report.shop,
+      `<p class="report-context">${esc(report.note)}</p>`) + report.sections.map(group => section(group[0], '', renderReportTable(group))).join(''));
 }

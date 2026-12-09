@@ -149,6 +149,13 @@ button.stat small { display: flex; justify-content: space-between; align-items: 
 .search svg { flex: 0 0 auto; }
 .field { display: grid; gap: 4px; min-width: 0; font-weight: 650; }
 .field span { font-size: 12px; color: #3d5146; }
+.supplier-picker { align-content: start; }
+.supplier-picker > label { font-size: 12px; color: #3d5146; }
+.supplier-options { padding: 4px; border: 1px solid var(--border); border-radius: 7px; background: white; }
+.supplier-options [role=option] { display: block; width: 100%; border: 0; background: white; padding: 5px 7px; text-align: left; }
+.supplier-options [role=option][aria-selected=true] { background: #e6f1e9; color: #154234; border-radius: 5px; }
+.exchange-fields { border: 0; padding: 0; margin: 0; }
+.report-context { padding: 0 16px 14px; }
 input:not([type=checkbox], [type=radio]), select, textarea {
   min-height: 36px; min-width: 0; color: var(--text); background-color: #fff; border: 1px solid #dce5dc; border-radius: 7px;
   padding: 5px 8px; line-height: 1.38; font-size: 12.5px; font-weight: 500;

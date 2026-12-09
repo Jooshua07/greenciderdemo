@@ -71,18 +71,19 @@ function restoreDialog(ctx) {
     return false;
   }, 'Validate backup');
 }
-function editDirectory(ctx, key, row) {
+export const addTrackedProduct = ctx => editDirectory(ctx, 'products', null, true);
+function editDirectory(ctx, key, row, trackNew = false) {
   const extras = {
     shops: () => [input('code', 'Shop code', { value: row?.code, attrs: 'required' }),
       select('type', 'Shop type', ['Physical', 'Warehouse', 'Online', 'Unclassified'], row?.type || 'Physical')],
     attendants: () => [select('active', 'Status', ['Active', 'Inactive'], row?.active === false ? 'Inactive' : 'Active')],
     products: () => [input('sku', 'SKU', { value: row?.sku }), input('category', 'Product category', { value: row?.category, attrs: 'required' }),
       input('price', 'Suggested price (K)', { value: row ? row.price / 100 : '', attrs: 'required inputmode="decimal"' }),
-      select('tracked', 'Inventory tracking', ['Disabled', 'Enabled'], row?.tracked ? 'Enabled' : 'Disabled'),
+      select('tracked', 'Inventory tracking', ['Disabled', 'Enabled'], (row ? row.tracked : trackNew) ? 'Enabled' : 'Disabled'),
       input('threshold', 'Low-stock threshold', { type: 'number', value: row?.threshold ?? 3, attrs: 'required min="0" step="1"' })],
     categories: () => []
   };
-  modal((row ? 'Edit ' : 'Add ') + directories[key].toLowerCase(), formGrid([
+  modal((row ? 'Edit ' : 'Add ') + (key === 'products' ? 'product' : directories[key].toLowerCase()), formGrid([
     input('name', key === 'attendants' ? 'Display name' : 'Name', { value: row?.name, attrs: 'required' }), ...extras[key]()
   ]), async data => {
     const name = nameRequired(data.name, 'Name');

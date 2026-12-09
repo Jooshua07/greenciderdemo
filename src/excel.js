@@ -1,5 +1,5 @@
-import { cents, complianceStatus, dateValue, find, inRange, iso, itemStatus, laybyStatus, laybyTotals, METHODS, newId, paidFor,
-  quantity, receivedFor, requireThat, saleRegisterStatus, saleStatus, saleValue, sum } from './model.js';
+import { cents, dateValue, find, inRange, iso, METHODS, newId, paidFor,
+  quantity, requireThat, saleRegisterStatus, saleStatus, saleValue, sum } from './model.js';
 import { saveOpening } from './operations.js';
 import { amountCell, download, esc, formGrid, input, modal, nameRequired, notice, opt, select, table } from './ui.js';
 
@@ -12,9 +12,9 @@ const configs = {
   returns: { title: 'Returns', fields: ['Received Date', 'Item', 'Source', 'Shop Code', 'Quantity', 'Invoice Reference', 'Contact', 'Fault', 'Supplier', 'Comments'],
     required: ['Received Date', 'Item', 'Source', 'Quantity', 'Fault'],
     sample: ['2026-12-06', 'Demo desk fan', 'Warehouse', 'WH', 1, '', '', 'Fan speed intermittent', 'Kafue Home Supply', 'Sample row'] },
-  stock: { title: 'Opening Counts', fields: ['Stocktake Date', 'SKU', 'Shop Code', 'Verified', 'Available', 'Reserved', 'Damaged', 'Reason'],
+  stock: { title: 'Opening Counts', fields: ['Stocktake Date', 'SKU', 'Shop Code', 'Verified', 'Available', 'Damaged', 'Reason'],
     required: ['Stocktake Date', 'SKU', 'Shop Code', 'Verified', 'Reason'],
-    sample: ['2026-12-06', 'GC-100', 'WEB', 'Yes', 8, 0, 1, 'Demo opening count'] }
+    sample: ['2026-12-06', 'GC-100', 'WEB', 'Yes', 8, 1, 'Demo opening count'] }
 };
 
 async function buildWorkbook(filename, sheets) {
@@ -24,8 +24,8 @@ async function buildWorkbook(filename, sheets) {
   for (const [name, columns, rows] of sheets) {
     const sheet = workbook.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
     sheet.columns = columns.map(col => {
-      const [header, type] = Array.isArray(col) ? col : [col];
-      return { header, width: Math.max(17, Math.min(36, header.length + 7)),
+      const [header, type, width] = Array.isArray(col) ? col : [col];
+      return { header, width: width || Math.max(17, Math.min(36, header.length + 7)),
         ...(type === 'money' ? { style: { numFmt: '"K"#,##0.00' } } : type === 'date' ? { style: { numFmt: 'dd mmm yyyy' } } : {}) };
     });
     for (const record of rows) sheet.addRow(record.map((value, index) => {
@@ -104,65 +104,12 @@ export async function exportSales(state, filters, base) {
     ]], ...salesSheets(state, rows, payments, filters.to)
   ]);
 }
-export async function exportReport(state, data, owner) {
-  const { metrics } = data;
-  const lines = data.dispatches.flatMap(batch => batch.lines.map(line => ({ batch, line })));
-  const ids = new Set(lines.map(({ line }) => line.id));
-  const openLaybys = data.laybys.filter(row => ['Active', 'Overdue'].includes(laybyStatus(state, row)));
-  const overdue = openLaybys.filter(row => laybyStatus(state, row) === 'Overdue');
-  const outstandingBySale = data.records.filter(row => row.date <= data.to && saleValue(row) > paidFor(state, row.id, data.to));
-  const activeByMonth = [...new Set([...metrics.selected.map(row => row.date), ...metrics.payments.map(row => row.date)].map(date => date.slice(0,7)))].sort();
-  const groupStats = (label, sales, payments) => [label, sales.length, sum(sales, saleValue), sum(payments, row => row.amount),
-    sum(sales, row => saleValue(row) - paidFor(state, row.id, data.to))];
-  const groupCols = ['Group', 'Sale count', k('Recorded sales'), k('Actual collections'), k('Balance on period sales')];
-  return buildWorkbook('Green-Cider-Operations-' + state.settings.date + '.xlsx', [
-    ['Summary', ['Measure', k('Amount ZMW'), 'Scope'], [
-      ['Recorded sales', metrics.value, 'Booked by sale date'], ['Actual collections', metrics.collections, 'Received by payment date'],
-      ['Paid against these sales', metrics.against, 'Cumulative through period end'],
-      ['Outstanding on period sales', metrics.outstanding, 'Period sales at period end'],
-      ['Ordinary sales outstanding', data.outstanding, 'All booked sales at period end'],
-      ['Lay-by collections', sum(data.layPayments, row => row.amount), 'Separate from ordinary sales'],
-      ['Overdue lay-by balance', sum(overdue, row => laybyTotals(state, row).balance), 'Current operational snapshot'],
-      ['Sales period', null, data.from + ' to ' + data.to], ['Previous comparison', null, data.priorFrom + ' to ' + data.priorTo],
-      ['Prior recorded sales', data.prior.value, 'Comparison dates above'],
-      ['Prior actual collections', data.prior.collections, 'Comparison dates above'],
-      ['Shop', null, name(state.shops, data.shop) || 'All shops'], ['Operational snapshot date', null, state.settings.date]
-    ]],
-    ...salesSheets(state, metrics.selected, metrics.payments, data.to),
-    ['Outstanding Sales', ['Sale ID', d('Sale date'), 'Item', 'Shop Code', k('Value'), k('Paid'), k('Balance')], outstandingBySale.map(row =>
-      [row.id, row.date, row.item, code(state, row.shopId), saleValue(row), paidFor(state, row.id, data.to), saleValue(row) - paidFor(state, row.id, data.to)])],
-    ['By Shop', groupCols, state.shops.filter(row => !data.shop || row.id === data.shop).map(shop => groupStats(shop.name,
-      metrics.selected.filter(row => row.shopId === shop.id), metrics.payments.filter(row => find(state.sales, row.saleId).shopId === shop.id)))],
-    ['By Attendant', groupCols, state.attendants.map(person => groupStats(person.name,
-      metrics.selected.filter(row => row.attendantId === person.id), metrics.payments.filter(row => find(state.sales, row.saleId).attendantId === person.id)))],
-    ['By Month', groupCols, activeByMonth.map(month => groupStats(month, metrics.selected.filter(row => row.date.startsWith(month)),
-      metrics.payments.filter(row => row.date.startsWith(month))))],
-    ['Lay-by', ['Account ID', 'Customer', 'Shop Code', 'Item', d('Start'), d('Due Date'), k('Original Price'), k('Principal Paid'), k('Principal Due'),
-      k('Penalty Charged'), k('Penalty Due'), k('Balance'), 'Status'], data.laybys.map(row => {
-      const t = laybyTotals(state, row);
-      return [row.id, row.customer, code(state, row.shopId), row.item, row.start, row.dueDate, row.price, t.principalPaid,
-        t.principal, t.penalty, t.penaltyDue, t.balance, laybyStatus(state, row)];
-    })],
-    ['Lay-by Payments', ['Payment ID', 'Account ID', d('Payment Date'), k('Amount'), 'Method', 'Reference', 'Note'],
-      data.layPayments.map(row => [row.id, row.laybyId, row.date, row.amount, row.method, row.reference, row.note])],
-    ['Returns', ['Case ID', d('Received Date'), 'Item', 'Source', 'Shop Code', 'Quantity', 'Invoice Reference', ...(!owner ? ['Contact'] : []),
-      'Fault', 'Supplier', 'Customer Outcome', 'Item Journey', 'Comments'],
-      data.returns.map(row => [row.id, row.date, row.item, row.source, code(state, row.shopId), row.qty, row.invoice, ...(!owner ? [row.contact] : []),
-        row.problem, name(state.suppliers, row.supplierId), row.customerStatus, itemStatus(state, row), row.notes])],
-    ['Supplier Dispatches', ['Dispatch ID', 'Line ID', 'Case ID', 'Supplier', d('Sent Date'), 'Product', 'Fault', 'Qty Sent', 'Qty Received', 'Outstanding', 'Signed Paper Reference'],
-      lines.map(({ batch, line }) => {
-        const received = receivedFor(state, line);
-        return [batch.id, line.id, line.caseId, batch.supplier, batch.date, line.item, line.problem, line.qty, received, line.qty - received, batch.signedRef];
-      })],
-    ['Supplier Receipts', ['Receipt ID', 'Line ID', d('Receipt Date'), 'Quantity', 'Outcome'],
-      state.receipts.filter(row => ids.has(row.lineId)).map(row => [row.id, row.lineId, row.date, row.qty, row.outcome])],
-    ['Inventory', ['SKU', 'Product', 'Category', 'Shop Code', 'Status', 'Available', 'Reserved', 'Damaged', 'Physical'],
-      data.inventory.map(row => [row.product.sku, row.product.name, row.product.category, code(state, row.shopId), row.balance ? 'Verified' : 'Unknown',
-        row.balance?.available, row.balance?.reserved, row.balance?.damaged, row.balance?.physical])],
-    ['Compliance', ['Certificate ID', 'Title', 'Issuing Body', 'Scope', d('Issue Date'), d('Expiry Date'), 'Status', 'Renewal Count'],
-      data.compliance.map(row => [row.id, row.title, row.body, row.shopId ? name(state.shops, row.shopId) : 'Company', row.issue, row.expiry,
-        complianceStatus(state, row), row.history.length])]
-  ]);
+export async function exportReport(report) {
+  const filename = 'Green-Cider-' + report.title.replace(/[^A-Za-z0-9]+/g, '-') + '-' + report.to + '.xlsx';
+  const scope = ['Report details', ['Field', ['Value', 'text', 100]], [
+    ['Report', report.title], ['From', report.from], ['To', report.to], ['Shop', report.shop], ['Notes', report.note]
+  ]];
+  return buildWorkbook(filename, [scope, ...report.sections]);
 }
 
 const blank = value => value == null || typeof value === 'string' && !value.trim();
@@ -201,6 +148,7 @@ function returnKey(row) {
   return [row.date, row.source, row.shopId, lower(row.item), lower(row.invoice), lower(row.problem)].join('|');
 }
 function evaluate(type, workbook, worksheet, mapping, state) {
+  const legacyColumn = type === 'stock' ? worksheet.getRow(1).values.findIndex(value => lower(value) === 'reserved') : -1;
   const sales = new Set(state.sales.map(saleKey));
   const returns = new Set(state.returnCases.map(returnKey));
   const openings = new Set(state.openings.map(row => row.productId + '|' + row.shopId));
@@ -251,10 +199,11 @@ function evaluate(type, workbook, worksheet, mapping, state) {
         const date = parseDate(values['Stocktake Date']);
         requireThat(date <= state.settings.date, 'Stocktake date cannot be after the business date.');
         const productId = match(state.products.filter(row => row.tracked), values.SKU, 'sku', 'Tracked SKU');
-        if (!verified) requireThat(['Available', 'Reserved', 'Damaged'].every(field => blank(values[field])),
+        const legacyQuantity = legacyColumn > 0 ? plain(row.getCell(legacyColumn).value) : null;
+        if (!verified) requireThat(['Available', 'Damaged'].every(field => blank(values[field])) && blank(legacyQuantity),
           'Clear quantities for unknown balances.');
-        record = { productId, shopId, date, verified, available: verified ? quantity(values.Available, true) : 0,
-          reserved: verified ? quantity(values.Reserved, true) : 0, damaged: verified ? quantity(values.Damaged, true) : 0,
+        const available = verified ? quantity(values.Available, true) + (blank(legacyQuantity) ? 0 : quantity(legacyQuantity, true)) : 0;
+        record = { productId, shopId, date, verified, available, damaged: verified ? quantity(values.Damaged, true) : 0,
           reason: nameRequired(values.Reason, 'Reason') };
         key = productId + '|' + shopId;
         const existing = state.openings.find(row => row.productId === productId && row.shopId === shopId);

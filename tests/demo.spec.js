@@ -298,13 +298,16 @@ test('returns, dispatch snapshot, partial receipt and independent customer outco
     await label(page, 'Item description').fill(item);
     await label(page, 'Quantity').fill('2');
     await label(page, 'Source').selectOption(source);
-    await label(page, 'Supplier').selectOption('SUP0');
+    await label(page, 'Supplier').fill('Northlne Appliances');
+    await label(page, 'Supplier').press('Enter');
+    await expect(label(page, 'Supplier')).toHaveValue('Northline Appliances');
     await label(page, 'Reported fault').fill('Thermostat cuts out');
     await press(page, 'Record return');
     await saved(page);
   }
   await page.getByRole('button', { name: 'Create dispatch' }).click();
-  await label(page, 'Supplier').selectOption('SUP0');
+  await label(page, 'Supplier').fill('Northline');
+  await label(page, 'Supplier').press('Enter');
   await rows(dialog(page), 'Test kettle customer').getByRole('checkbox').check();
   await rows(dialog(page), 'Test kettle warehouse').getByRole('checkbox').check();
   await press(page, 'Create dispatch');
@@ -318,10 +321,15 @@ test('returns, dispatch snapshot, partial receipt and independent customer outco
   await press(page, 'Close');
   await rows(page, 'Test kettle customer').getByRole('button', { name: 'View', exact: true }).click();
   await press(page, 'Update customer outcome');
-  await label(page, 'Customer status').selectOption('Replaced');
+  await expect(label(page, 'Customer status').locator('option', { hasText: 'Refunded' })).toHaveCount(0);
+  await label(page, 'Customer status').selectOption('Exchanged');
+  await label(page, 'Item received in exchange').fill('Any selected alternative');
+  await label(page, 'Agreed top-up (K, optional)').fill('125');
   await press(page, 'Save outcome');
   await expect(dialog(page)).toContainText('Partially returned');
-  await expect(dialog(page)).toContainText('Replaced');
+  await expect(dialog(page)).toContainText('Exchanged');
+  await expect(dialog(page)).toContainText('Any selected alternative');
+  await expect(dialog(page)).toContainText('K125');
   await dialog(page).getByRole('button', { name: /^DSP-/ }).click();
   await press(page, 'Print handover');
   expect(await page.evaluate(() => window.printed)).toBe(printed);
@@ -355,21 +363,27 @@ test('compliance renewal is shared and inventory moves against verified stock', 
   await count.getByRole('button', { name: 'Verify' }).click();
   await label(page, 'Verification').selectOption('yes');
   await label(page, 'Available units').fill('6');
-  await label(page, 'Reserved units').fill('1');
   await label(page, 'Damaged units').fill('2');
   await label(page, 'Count reference / reason').fill('Test stocktake');
   await press(page, 'Save count');
-  await expect(count.getByRole('cell').nth(5)).toHaveText('9');
+  await expect(count.getByRole('cell').nth(4)).toHaveText('8');
   await page.getByRole('button', { name: 'Stock movement' }).click();
   await label(page, 'Tracked product').selectOption('P0');
   await label(page, 'Movement type').selectOption('Transfer');
   await label(page, 'Location').selectOption('online');
   await label(page, 'Transfer destination').selectOption('shop05');
   await label(page, 'Quantity').fill('2');
-  await label(page, 'Reason / document reference').fill('Test transfer');
+  await label(page, 'Reason / document reference (optional)').fill('Test transfer');
   await press(page, 'Save movement');
   await saved(page);
   await expect(count.getByRole('cell').nth(2)).toHaveText('4');
+  await page.getByRole('button', { name: 'Receive stock' }).click();
+  await label(page, 'Tracked product').selectOption('P0');
+  await label(page, 'Location').selectOption('online');
+  await label(page, 'Quantity').fill('3');
+  await press(page, 'Save delivery');
+  await saved(page);
+  await expect(count.getByRole('cell').nth(2)).toHaveText('7');
   await page.getByRole('main').getByLabel('Location', { exact: true }).selectOption('');
   await expect(rows(page, 'Test transfer')).toHaveCount(2);
 });
@@ -405,18 +419,18 @@ test('Excel template, reviewed import, typed export and JSON reset/restore', asy
   await page.getByRole('button', { name: 'Export Excel' }).click();
   const downloaded = await exportPromise;
   const exported = new Excel.Workbook();
-  expect(downloaded.suggestedFilename()).toBe('Green-Cider-Operations-2026-12-06.xlsx');
+  expect(downloaded.suggestedFilename()).toBe('Green-Cider-Sales-Collections-2026-12-06.xlsx');
   await exported.xlsx.load(await downloadedBytes(page, downloaded));
-  expect(exported.worksheets.map(row => row.name)).toEqual(expect.arrayContaining([
-    'Summary', 'Sales', 'Sale Payments', 'Lay-by', 'Lay-by Payments', 'Returns', 'Supplier Dispatches', 'Supplier Receipts', 'Inventory', 'Compliance'
-  ]));
-  const values = exported.getWorksheet('Sales').getRows(2, 40).map(row => row.values);
-  const imported = values.find(value => value[3] === '=Test text');
-  expect(imported[4]).toBe('05');
-  expect(imported[2]).toBeInstanceOf(Date);
-  expect(imported[10]).toBe(75);
-  expect(imported[11]).toBe(0);
-  expect(exported.getWorksheet('Summary').getCell('B2').value).toBe(values.reduce((total, row) => total + (row[10] || 0), 0));
+  expect(exported.worksheets.map(row => row.name)).toEqual([
+    'Report details', 'Sales and collections summary', 'Recorded sales', 'Received payments'
+  ]);
+  const values = exported.getWorksheet('Recorded sales').getRows(2, 40).map(row => row.values);
+  const imported = values.find(value => value[2] === '=Test text');
+  expect(imported[3]).toBe('Shop 05');
+  expect(imported[1]).toBeInstanceOf(Date);
+  expect(imported[6]).toBe(75);
+  expect(imported[7]).toBe(0);
+  expect(exported.getWorksheet('Sales and collections summary').getCell('B2').value).toBe(values.reduce((total, row) => total + (row[6] || 0), 0));
 
   await nav(page).getByRole('link', { name: 'Settings' }).click();
   await expect(rows(page, 'Sales').filter({ hasText: '2' })).not.toHaveCount(0);
@@ -504,6 +518,49 @@ test('overview period controls show role-specific charts and comparison periods'
   await expect(monthlyBars).toHaveCount(12);
   await expect(collections).toContainText('No collections in the previous 12 months');
   await expect(page.getByLabel('To', { exact: true })).toHaveCount(0);
+});
+
+test('supplier entry and role-specific report periods and previews', async ({ page }) => {
+  await page.addInitScript(() => { window.print = () => { window.printed = document.querySelector('#print-area').innerText; }; });
+  await page.goto('/#/admin/returns');
+  await page.getByRole('button', { name: 'New return' }).click();
+  await label(page, 'Supplier').fill('Test Distribution');
+  await press(page, 'Add “Test Distribution” as a new supplier');
+  await expect(label(page, 'Supplier')).toHaveValue('Test Distribution');
+  await label(page, 'Item description').fill('Test distribution return');
+  await label(page, 'Reported fault').fill('Stopped working');
+  await press(page, 'Record return');
+  await saved(page);
+  await expect(rows(page, 'Test distribution return')).toContainText('Test Distribution');
+  await page.goto('/#/admin/suppliers');
+  const panels = page.getByRole('main').getByRole('heading', { level: 2 });
+  await expect(panels.nth(0)).toHaveText('Supplier dispatches');
+  await expect(panels.nth(1)).toHaveText('Supplier directory');
+  await expect(rows(page, 'Test Distribution')).toHaveCount(1);
+  await page.goto('/#/admin/reports');
+  const period = page.getByLabel('Period', { exact: true });
+  await expect(period.locator('option')).toHaveText([
+    'Month to date', 'Last 7 days', 'Last 2 weeks', 'Last 30 days', 'Previous month', 'Last 2 months', 'Custom dates'
+  ]);
+  await expect(page.getByLabel('From', { exact: true })).toHaveCount(0);
+  await period.selectOption('custom');
+  await expect(page.getByLabel('From', { exact: true })).toBeVisible();
+  await period.selectOption('week');
+  const report = page.getByLabel('Report', { exact: true });
+  await expect(report.locator('option[value="methods"]')).toHaveCount(0);
+  await report.selectOption('returns');
+  await expect(page.getByRole('heading', { name: 'Supplier follow-up', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Print report', exact: true }).click();
+  expect(await page.evaluate(() => window.printed)).toContain('Returns & Suppliers');
+  await page.goto('/#/owner/reports');
+  await report.selectOption('methods');
+  await expect(page.getByRole('heading', { name: 'Collections by method', exact: true }).first()).toBeVisible();
+  await page.goto('/#/owner/performance');
+  await expect(period.locator('option[value="months6"]')).toHaveText('Last 6 months');
+  await expect(period.locator('option[value="year"]')).toHaveText('Last 12 months');
+  await expect(page.getByLabel('To', { exact: true })).toHaveCount(0);
+  await period.selectOption('custom');
+  await expect(page.getByLabel('To', { exact: true })).toBeVisible();
 });
 
 test('owner mobile navigation and responsive tables, with no page errors', async ({ page }) => {

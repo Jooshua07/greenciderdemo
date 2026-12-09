@@ -117,7 +117,7 @@ const ctx = {
   async openImport(type) { (await import('./excel.js')).importDialog(ctx, type); },
   async exportTransactions(filters, base) { await (await import('./excel.js')).exportTransactions(state, filters, base); },
   async exportSales(filters, base) { await (await import('./excel.js')).exportSales(state, filters, base); },
-  async exportReport(data) { await (await import('./excel.js')).exportReport(state, data, role === 'owner'); },
+  async exportReport(report) { await (await import('./excel.js')).exportReport(report); },
   showDetail: modal,
   async tour(index) {
     await ctx.commit(draft => { draft.settings.tour = index; });

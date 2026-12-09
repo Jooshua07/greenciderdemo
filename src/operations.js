@@ -1,6 +1,7 @@
 import { complianceStatus, dateValue, daysBetween, find, newId, quantity, requireThat, stockAt, sum, verifyStockLedger } from './model.js';
 import { action, chip, dateCell, esc, formGrid, heading, input, labelName, modal, nameRequired, notice, opt, options,
   section, select, stat, statGrid, sub, table, textCell, textarea } from './ui.js';
+import { addTrackedProduct } from './settings.js';
 
 const certStatuses = ['Valid', 'Expiring soon', 'Expired'];
 export function compliancePage(ctx) {
@@ -77,29 +78,31 @@ function certificateDetail(ctx, id) {
 
 export function inventoryPage(ctx) {
   const { state, filters, role } = ctx;
-  const counts = inventoryRows(state, filters);
+  const expected = inventoryRows(state, { ...filters, status: '' });
+  const counts = expected.filter(row => matchesStockStatus(row, filters.status));
   const known = counts.filter(row => row.balance);
   const admin = role === 'admin';
   const movements = [...state.movements].reverse().filter(row => row.date <= state.settings.date &&
     counts.some(count => count.productId === row.productId && count.shopId === row.shopId)).sort((a, b) => b.date.localeCompare(a.date));
   const categories = [...new Set(state.products.map(row => row.category))].filter(Boolean).sort();
   return heading('Inventory', 'Proposed · Review stock by product and location.',
-    admin ? action('Opening count', () => openingEditor(ctx), '', 'box') + action('Stock movement', () => movementEditor(ctx), 'primary', 'plus') : '') +
-    notice('Proposed workflow using fictional counts. Unverified locations remain unknown until an opening count is verified. Reserved stock shown here is illustrative.') +
+    admin ? action('Add product', () => addTrackedProduct(ctx), '', 'plus') + action('Opening count', () => openingEditor(ctx), '', 'box') +
+      action('Stock movement', () => movementEditor(ctx)) + action('Receive stock', () => movementEditor(ctx, true), 'primary', 'truck') : '') +
+    notice('Proposed workflow using fictional counts. Each product and location stays unknown until its opening count is verified.') +
     statGrid([
       stat('Available stock', String(sum(known, row => row.balance.available)), 'Verified units available', 'box'),
       stat('Damaged stock', String(sum(known, row => row.balance.damaged)), 'Verified quarantined units', 'return', 'amber'),
-      stat('Reserved stock', String(sum(known, row => row.balance.reserved)), 'Illustrative opening reservations', 'time', 'lime'),
       stat('Unknown balances', String(counts.length - known.length), 'Product and location combinations', 'shop', 'blue')
-    ]) + section('Location balances', 'Available, damaged and reserved units make up the physical count.',
+    ]) + (admin ? onboardingSummary(state, expected) : '') +
+    section('Location balances', 'Available and damaged units make up the physical count.',
     `<div class="filters compact">
     ${select('shop', 'Location', [opt('', 'All locations'), ...options(state.shops)], filters.shop, 'data-filter')}
     ${select('category', 'Category', [opt('', 'All categories'), ...categories], filters.category, 'data-filter')}
     ${select('status', 'Balance status', [opt('', 'All statuses'), 'Verified', 'Unknown', 'Low stock'], filters.status, 'data-filter')}
-    </div>` + table(['Product / SKU', 'Location', 'Available', 'Reserved', 'Damaged', 'Physical', 'Status', ...(admin ? [''] : [])],
+    </div>` + table(['Product / SKU', 'Location', 'Available', 'Damaged', 'Physical', 'Status', ...(admin ? [''] : [])],
       counts.map(row => [
         `<b>${esc(row.product.name)}</b>${sub([row.product.sku, row.product.category].filter(Boolean).join(' · '))}`, esc(labelName(state.shops, row.shopId)),
-        ...['available', 'reserved', 'damaged', 'physical'].map(key => row.balance?.[key] ?? '—'),
+        ...['available', 'damaged', 'physical'].map(key => row.balance?.[key] ?? '—'),
         chip(row.balance ? row.balance.available <= row.product.threshold ? 'Low stock' : 'Verified' : 'Unknown'),
         ...(admin ? [action(row.balance ? 'Opening details' : 'Verify', () => openingEditor(ctx, row), 'small')] : [])
       ])), admin ? action('Import counts', () => ctx.openImport('stock'), '', 'upload') : '') +
@@ -113,13 +116,28 @@ export function inventoryPage(ctx) {
       signed(row.available), signed(row.damaged), textCell([row.reason, row.reference].filter(Boolean).join(' · '))
     ]), 'No stock movements for these locations.'));
 }
+function onboardingSummary(state, expected) {
+  const verified = expected.filter(row => row.balance).length;
+  const progress = (count, total) => total ? Math.round(100 * count / total) + '%' : '—';
+  const groups = Map.groupBy(expected, row => row.shopId);
+  return section('Inventory onboarding', 'Opening counts register the products each location expects to carry.',
+    statGrid([
+      stat('Verified', String(verified), 'Confirmed product and location pairs', 'check'),
+      stat('Still to count', String(expected.length - verified), 'Registered pairs awaiting a count', 'box', 'amber'),
+      stat('Progress', progress(verified, expected.length), 'Verified share of registered pairs', 'chart', 'blue')
+    ]) + table(['Location', 'Verified', 'Still to count', 'Progress'], [...groups].map(([shopId, rows]) => {
+      const confirmed = rows.filter(row => row.balance).length;
+      return [esc(labelName(state.shops, shopId)), confirmed, rows.length - confirmed, progress(confirmed, rows.length)];
+    }), 'Register an opening count to add a product and location.'));
+}
 const signed = value => value > 0 ? '+' + value : String(value);
+const matchesStockStatus = (row, status) => !status || (status === 'Unknown' ? !row.balance :
+  status === 'Verified' ? Boolean(row.balance) : row.balance && row.balance.available <= row.product.threshold);
 export function inventoryRows(state, filters = {}) {
-  return state.shops.filter(shop => !filters.shop || shop.id === filters.shop).flatMap(shop =>
-    state.products.filter(product => product.tracked && (!filters.category || product.category === filters.category)).map(product => ({
-      product, productId: product.id, shopId: shop.id, balance: stockAt(state, product.id, shop.id)
-    }))).filter(row => !filters.status || (filters.status === 'Unknown' ? !row.balance : filters.status === 'Verified'
-      ? row.balance : row.balance && row.balance.available <= row.product.threshold));
+  return state.openings.filter(row => !filters.shop || row.shopId === filters.shop).map(({ productId, shopId }) => ({
+    product: find(state.products, productId), productId, shopId, balance: stockAt(state, productId, shopId)
+  })).filter(row => row.product?.tracked && (!filters.category || row.product.category === filters.category) &&
+    matchesStockStatus(row, filters.status));
 }
 export function saveOpening(state, data) {
   const previous = state.openings.find(row => row.productId === data.productId && row.shopId === data.shopId);
@@ -134,23 +152,22 @@ function openingEditor(ctx, selection) {
   const row = selection && state.openings.find(row => row.productId === selection.productId && row.shopId === selection.shopId);
   modal('Opening stock count', formGrid([
     select('productId', 'Tracked product', options(state.products.filter(row => row.tracked)), selection?.productId, 'required'),
-    select('shopId', 'Location', options(state.shops), selection?.shopId, 'required'),
+    select('shopId', 'Location', options(state.shops), selection?.shopId || ctx.filters.shop, 'required'),
     input('date', 'Stocktake date', { type: 'date', value: row?.date || state.settings.date, attrs: 'required' }),
     select('verified', 'Verification', [opt('no', 'Unverified · unknown'), opt('yes', 'Verified count')], row?.verified ? 'yes' : 'no'),
     input('available', 'Available units', { type: 'number', value: row?.verified ? row.available : '', attrs: 'min="0" step="1"' }),
-    input('reserved', 'Reserved units', { type: 'number', value: row?.verified ? row.reserved : '', attrs: 'min="0" step="1"' }),
     input('damaged', 'Damaged units', { type: 'number', value: row?.verified ? row.damaged : '', attrs: 'min="0" step="1"' }),
     input('reason', 'Count reference / reason', { value: row?.reason, attrs: 'required' })
   ]), async values => {
     const verified = values.verified === 'yes';
     const data = { productId: values.productId, shopId: values.shopId, date: dateValue(values.date), verified,
-      available: verified ? quantity(values.available, true) : 0, reserved: verified ? quantity(values.reserved, true) : 0,
+      available: verified ? quantity(values.available, true) : 0,
       damaged: verified ? quantity(values.damaged, true) : 0, reason: nameRequired(values.reason, 'Count reference / reason') };
     await ctx.commit(draft => saveOpening(draft, data), { title: verified ? 'Opening count verified' : 'Opening count flagged unknown',
       detail: labelName(state.products, data.productId), page: 'inventory' });
   }, 'Save count', form => {
     const update = () => {
-      for (const name of ['available', 'reserved', 'damaged']) {
+      for (const name of ['available', 'damaged']) {
         form.elements[name].disabled = form.elements.verified.value !== 'yes';
         form.elements[name].required = !form.elements[name].disabled;
       }
@@ -159,23 +176,24 @@ function openingEditor(ctx, selection) {
     update();
   });
 }
-function movementEditor(ctx) {
+function movementEditor(ctx, receiving = false) {
   const { state } = ctx;
   const types = ['Delivery', 'Transfer', 'Quarantine damage', 'Restore from quarantine', 'Increase available', 'Decrease available', 'Remove damaged'];
-  modal('Record stock movement', formGrid([
+  modal(receiving ? 'Receive stock' : 'Record stock movement', formGrid([
     select('productId', 'Tracked product', options(state.products.filter(row => row.tracked)), '', 'required'),
-    select('type', 'Movement type', types, types[0]),
-    select('shopId', 'Location', options(state.shops), '', 'required'),
+    ...(receiving ? [] : [select('type', 'Movement type', types, types[0])]),
+    select('shopId', 'Location', options(state.shops), ctx.filters.shop, 'required'),
     select('destination', 'Transfer destination', [opt('', 'Select a location'), ...options(state.shops)]),
     input('qty', 'Quantity', { type: 'number', attrs: 'required min="1" step="1"' }),
     input('date', 'Movement date', { value: state.settings.date, type: 'date', attrs: 'required' }),
-    textarea('reason', 'Reason / document reference')
+    textarea('reason', 'Reason / document reference (optional)')
   ]), async values => {
     const qty = quantity(values.qty);
     const date = dateValue(values.date);
-    const reason = nameRequired(values.reason, 'Reason / document reference');
+    const reason = values.reason.trim();
     const reference = newId('STK');
-    const { shopId, productId, type, destination } = values;
+    const { shopId, productId, destination } = values;
+    const type = receiving ? 'Delivery' : values.type;
     await ctx.commit(draft => {
       function add(shop, available, damaged, movementType) {
         const opening = draft.openings.find(row => row.productId === productId && row.shopId === shop);
@@ -197,14 +215,14 @@ function movementEditor(ctx) {
         add(shopId, available, damaged, type);
       }
     }, { title: 'Stock movement recorded', detail: type + ' · ' + labelName(state.products, productId), page: 'inventory' });
-  }, 'Save movement', form => {
+  }, receiving ? 'Save delivery' : 'Save movement', form => {
     const update = () => {
-      const transfer = form.elements.type.value === 'Transfer';
+      const transfer = form.elements.type?.value === 'Transfer';
       form.elements.destination.closest('label').hidden = !transfer;
       form.elements.destination.disabled = !transfer;
       form.elements.destination.required = transfer;
     };
-    form.elements.type.onchange = update;
+    if (form.elements.type) form.elements.type.onchange = update;
     update();
   });
 }

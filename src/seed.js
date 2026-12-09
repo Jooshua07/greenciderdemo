@@ -81,7 +81,7 @@ export function seed() {
     category: i === 1 || i === 2 ? 'Certificate' : 'Permit', issue: '2026-05-01', reminder: 30, attachment: '', notes: '', history: [] }));
   const openings = shops.flatMap((shop, i) => products.slice(0, 3).map((product, j) => ({
     id: 'OPEN-' + i + '-' + j, productId: product.id, shopId: shop.id, date: '2026-11-01', verified: !(i === 4 || i === 3 && j === 1),
-    available: [8, 13, 6, 2][i] ?? 0, damaged: i < 2 ? j % 2 : 0, reserved: 0, reason: 'Illustrative opening stocktake'
+    available: [8, 13, 6, 2][i] ?? 0, damaged: i < 2 ? j % 2 : 0, reason: 'Illustrative opening stocktake'
   })));
   const movements = [{
     id: 'MOV-1', shopId: 'warehouse', productId: 'P0', date: '2026-11-27', type: 'Delivery', available: 3, damaged: 0, reason: 'Fictional opening-period delivery'
